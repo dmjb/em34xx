@@ -178,7 +178,7 @@ public:
         DisplayController& disp =
             parts::display_controller(m, sys, i2c.bus, info_.clock_hz, kDisplayLayout3486, variant.colour,
                                       info_.option_on("vdo-shim", opt.switches));
-        parts::aux_port(m, sys, disp);
+        parts::aux_port(m, sys, disp, info_.clock_hz);
 
         for (LoadedRom& r : roms) {
             if (r.verdict != LoadedRom::Verdict::KnownBad) {

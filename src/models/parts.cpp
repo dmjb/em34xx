@@ -122,9 +122,16 @@ DisplayController& display_controller(Machine& m, SystemGateArray& sys, I2cBus& 
     return disp;
 }
 
-AuxPort& aux_port(Machine& m, SystemGateArray& sys, DisplayController& display) {
-    AuxPort& aux = m.add_device<AuxPort>();
+AuxPort& aux_port(Machine& m, SystemGateArray& sys, DisplayController& display, uint64_t clock_hz) {
+    AuxPort& aux = m.add_device<AuxPort>(clock_hz);
     aux.connect(&sys.interrupts());
+    const std::string& device = m.options().pointing_device;
+    if (device == "mouse") {
+        aux.attach_mouse(true);
+        m.set_pointer(&aux);
+    } else if (device != "none" && !device.empty()) {
+        throw std::runtime_error("unknown pointing device '" + device + "' (none, mouse)");
+    }
     display.set_aux_port(&aux);
     return aux;
 }

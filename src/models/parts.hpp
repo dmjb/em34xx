@@ -60,8 +60,9 @@ DisplayController& display_controller(Machine& m, SystemGateArray& sys, I2cBus& 
                                       const DisplayLayout& layout, bool colour, bool vdo_shim);
 
 // The second serial port (pointing device), whose registers sit in the
-// display controller's page.
-AuxPort& aux_port(Machine& m, SystemGateArray& sys, DisplayController& display);
+// display controller's page. TerminalOptions::pointing_device plugs a
+// device into it ("mouse") or leaves the jack empty ("none" or empty).
+AuxPort& aux_port(Machine& m, SystemGateArray& sys, DisplayController& display, uint64_t clock_hz);
 
 } // namespace parts
 } // namespace em34xx
