@@ -177,13 +177,32 @@ and `20030-20031` (observed). The new registers (observed accesses,
     protocol as `20012-20014`. `20144` is the data byte. `20145` is
     line control: written `02` released, `03` held. Its read bits are
     bit 0 parity, bit 1 busy, bit 2 byte received (as on the keyboard
-    port; observed: the firmware's receive handler tests bit 2), and bit 7,
-    see below.
+    port), and bit 7, see below.
     `20146` is written `FF` to clear. The firmware runs a keyboard-type
     exchange on it. It takes the pointing device (see below). The model has
     the port (`src/hw/aux_port.*`) with its wrap path and
-    interrupt, enabled by `20007` bit 1, and no device on it: a byte sent
-    with the line released gets no answer.
+    interrupt, enabled by `20007` bit 1. The jack is empty (a byte sent with
+    the line released gets no answer) unless `--mouse` plugs in a PS/2
+    mouse (see below).
+
+    **Bit 2, not bit 6** (observed with `54g0010.bin`, every read of
+    `20145` during POST and at run time logged with a watchpoint, then the
+    instructions disassembled): the run-time receive handler
+    (`E000:CC2B`) saves the register and tests `04` to decide whether a
+    byte has arrived, then `01` for its parity; `E000:D0B1` tests `02`
+    (busy); every other read tests `80` (bit 7). No read tests `40`. An
+    earlier version of these notes, from the partial `54G0011` dump,
+    recorded bit 6 as "byte received". The likely source: POST's wrap test
+    (`F000:4D2D`, run for `2000:0012` and `2010:0044`) reads `20145` only
+    for its parity bit and then tests a mask of `1 ror cl` at offset `+45`
+    of `0050:0000`. That is RAM at `00545`, the flags the two ports'
+    interrupt handlers set: `80` for the keyboard port, `40` for this one.
+    It is not the register, though the offset is the same. The wrap test
+    passes with bit 2 (observed). With a mouse attached the difference
+    shows (observed, 40 million instructions from power-on): with bit 2
+    the firmware sends 68 bytes and leaves the mouse reporting; with
+    "byte received" moved to bit 6 it sends 31081, ending with `FE`
+    (resend), and never sets the mouse up.
 
 ### `20145` bit 7: interrupt layout
 
