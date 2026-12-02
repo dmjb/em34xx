@@ -181,6 +181,7 @@ enum class Key : uint8_t {
     Help,              // Help: AID F3 normally, error help in error state
     Attention,
     SysReq,
+    Hex,               // hexadecimal entry: the next two data keys are hex digits (FR 16.2.3.5)
 };
 
 inline const char* key_name(Key k) {
@@ -207,6 +208,7 @@ inline const char* key_name(Key k) {
     case Key::Help: return "Help";
     case Key::Attention: return "Attention";
     case Key::SysReq: return "SysReq";
+    case Key::Hex: return "Hex";
     }
     return "?";
 }

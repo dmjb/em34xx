@@ -30,7 +30,7 @@ void Tn5250DisplayAdapter::screen_snapshot(ScreenState& out) const {
     out.indicators = indicator_bits(snap.indicators);
     out.indicators_3477 = 0;
     out.cursor_blink = snap.indicators.cursor_blink;
-    out.clicker = true;
+    out.clicker = snap.indicators.clicker;   // off when locked or in error (FR 16.1.2, 16.1.5)
 }
 
 void Tn5250DisplayAdapter::operator_action(const OperatorAction& a) {
@@ -77,7 +77,8 @@ void Tn5250DisplayAdapter::operator_action(const OperatorAction& a) {
     case KeyFunction::EraseInput: k = Key::EraseInput; break;
     case KeyFunction::Reset: k = Key::Reset; break;
     case KeyFunction::FieldMark: k = Key::FieldMark; break;
-    default: return;   // Hex, Record/Play, Test, Set CP: not modelled by the engine
+    case KeyFunction::Hex: k = Key::Hex; break;
+    default: return;   // Record/Play, Test, Set CP: not modelled by the engine
     }
     session_.key_function(k);
 }

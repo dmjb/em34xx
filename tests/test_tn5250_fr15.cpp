@@ -114,13 +114,18 @@ TEST_CASE("FR 15-103: Help after WRITE ERROR CODE stops the message blinking") {
     CHECK(h.e.cell(23, 2).attr == 0x22);
 }
 
-TEST_CASE("FR 15-103: Help after an operator error leaves the error line as it is") {
+TEST_CASE("FR 15-103, 16.1.6: Help after a keying error highlights the error line's leading attribute") {
+    // The pre-help error state is the same after a keying error as after
+    // WRITE ERROR CODE (FR 15-102), and in post-help the leading attribute
+    // on the error line is highlighted (FR 16.1.6).
     Host h;
     h.write(unlocked_field_screen());
     h.e.key_function(Key::FieldMinus);
-    const uint8_t col1 = h.e.cell(23, 0).ch;
+    CHECK(h.e.cell(23, 0).ch == 0x21);
     h.e.key_function(Key::Help);
-    CHECK(h.e.cell(23, 0).ch == col1);
+    CHECK(h.e.cell(23, 0).ch == 0x22);
+    h.e.key_function(Key::Reset);
+    CHECK(h.row(23).empty());
 }
 
 TEST_CASE("FR 15-103 step 1: WRITE ERROR CODE to a locked station unlocks it for after Reset") {

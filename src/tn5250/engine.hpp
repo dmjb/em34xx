@@ -32,6 +32,7 @@ enum OperatorError : uint16_t {
     kErrSignedNumeric = 0x0010,     // signed numeric field: 0-9 and Dup only [doc UG]
     kErrSignPosition = 0x0011,      // data keyed into the sign position [doc UG]
     kErrInsertFull = 0x0012,        // no room to insert [doc UG]
+    kErrInsertExit = 0x0013,        // leaving a field, or Roll, in insert mode [doc UG, FR 16.2.3.7, 16.2.1.4]
     kErrMandatoryFill = 0x0014,     // a key that leaves an unfilled mandatory-fill field [doc UG]
     kErrSelfCheck = 0x0015,         // modulus 10 / 11 check digit error [doc UG]
     kErrFieldMinus = 0x0016,        // Field- not in a numeric, digits or signed field [doc UG]
@@ -40,6 +41,7 @@ enum OperatorError : uint16_t {
     kErrDupNotAllowed = 0x0019,     // Dup / Field Mark not allowed [doc UG, FR 16]
     kErrRightAdjustKey = 0x0020,    // AID key in an active right-adjust field [doc UG]
     kErrMandatoryEnter = 0x0021,    // exiting a mandatory entry field with no data [doc UG]
+    kErrHexEntry = 0x0023,          // hexadecimal mode: digit or field not valid [doc UG]
     kErrDigitsOnly = 0x0024,        // digits-only ("decimal") field [doc UG]
     kErrFieldMinusDigit = 0x0026,   // Field- on numeric-only, last position not a digit [doc UG]
 };
@@ -200,6 +202,16 @@ private:
     std::vector<uint8_t> field_contents(const Field& f) const;   // its data positions
     KeyResult leave_active_field(int to);   // a cursor move to `to`; Accepted if it may go
     KeyResult aid_checks(Aid aid);          // the checks an AID key makes, then send_aid
+    // What stops an AID key or Sys Req in the field the operator is keying
+    // in (FR 16.2.1, 16.2.4.1; UG 0014, 0015, 0020): 0 if nothing does.
+    uint16_t active_field_error() const;
+    // Puts one character at the cursor as a data key does: insert mode, the
+    // field-exit-required wait, the sign position, auto advance. `typed`:
+    // a keyboard character, checked against the field type and monocased;
+    // otherwise Field Mark or a hexadecimal entry.
+    enum class Entry : uint8_t { Typed, FieldMark, Hex };
+    KeyResult enter_data(uint8_t c, Entry how);
+    KeyResult hex_digit(uint8_t c);
     int progression_target(int fi) const;   // cursor progression (FCW 88nn) forward
     int progression_source(int fi) const;   // ... and backward
     bool input_capable(int addr) const;
@@ -255,6 +267,10 @@ private:
     bool host_writing_ = false;            // in WTD or Roll: error-row writes are redirected
     bool fer_wait_ = false;           // Field Exit required at the last position
     int active_field_ = -1;           // start of the field the operator is keying in, -1 none
+    // Hexadecimal entry (FR 16.2.3.5): 0 off, 1 waiting for the first digit,
+    // 2 for the second.
+    uint8_t hex_ = 0;
+    uint8_t hex_high_ = 0;
 
     uint8_t read_cmd_ = 0;            // pending 42 / 52 / 82, or 0
     uint8_t pending_aid_ = 0;         // AID held until the next read

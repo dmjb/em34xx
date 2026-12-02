@@ -826,6 +826,24 @@ TEST_CASE("tn5250 session adapter drives a station") {
     REQUIRE(b.run_until([&] { return f.cell(1, 3) == 0x81; }));
 }
 
+TEST_CASE("tn5250 session adapter: the clicker follows the engine and Hex reaches it") {
+    FakeEngine e;
+    Tn5250DisplayAdapter adapter(e);
+    ScreenState s;
+    adapter.screen_snapshot(s);
+    CHECK_FALSE(s.clicker);          // locked or in error (FR 16.1.2, 16.1.5)
+    e.shadow.indicators.clicker = true;
+    adapter.screen_snapshot(s);
+    CHECK(s.clicker);
+
+    OperatorAction a;
+    a.kind = OperatorAction::Kind::Function;
+    a.function = KeyFunction::Hex;
+    adapter.operator_action(a);
+    REQUIRE(e.keys.size() == 1);
+    CHECK(e.keys[0] == tn5250::Key::Hex);
+}
+
 TEST_CASE("local controller: on line with a local screen, typed characters echo") {
     Bench b({display_at(0)});
     b.host = std::make_unique<em34xx::wsc::LocalController>(std::vector<StationConfig>{display_at(0)});
