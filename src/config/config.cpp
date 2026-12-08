@@ -7,6 +7,7 @@
 
 #include <toml++/toml.hpp>
 
+#include <cstdlib>
 #include <cstring>
 #include <sstream>
 
@@ -183,6 +184,8 @@ bool load_config_file(const std::string& path, AppConfig& cfg, std::string& erro
         }
         get(*t, "ca_file", cfg.tn5250.ca_file);
         get(*t, "codepage", cfg.tn5250.codepage);
+        get(*t, "user", cfg.tn5250.user);
+        get(*t, "password", cfg.tn5250.password);
         if (auto* env = (*t)["env"].as_table()) {
             for (const auto& kv : *env) {
                 if (auto v = kv.second.value<std::string>()) cfg.tn5250.env[std::string(kv.first.str())] = *v;
@@ -288,6 +291,11 @@ Host link (configuration only; the TN5250 bridge is not implemented yet):
       --tn5250-tls-max VER  newest protocol to offer (default: newest known)
       --tn5250-codepage CP  EBCDIC code page (default 37)
       --tn5250-env N=V      extra NEW-ENVIRON variable (repeatable)
+      --tn5250-user NAME    sign on as this user profile without the sign-on
+                            display; the password comes from tn5250.password
+                            in the configuration file or the environment
+                            variable EM34XX_TN5250_PASSWORD, and only a DES
+                            substitute of it is sent (RFC 2877)
 
 Other:
       --list-models         list known models and exit
@@ -428,6 +436,7 @@ bool parse_command_line(int argc, char** argv, AppConfig& cfg, std::string& erro
             if (!need(v)) return false;
             if (!parse_port(v, cfg.tn5250.port)) { error = "bad --tn5250-port"; return false; }
         } else if (a == "--tn5250-device") { if (!need(cfg.tn5250.device_name)) return false; }
+        else if (a == "--tn5250-user") { if (!need(cfg.tn5250.user)) return false; }
         else if (a == "--tn5250-type") { if (!need(cfg.tn5250.terminal_type)) return false; }
         else if (a == "--tn5250-tls") cfg.tn5250.tls = true;
         else if (a == "--tn5250-tls-insecure" || a == "--tn5250-no-verify") cfg.tn5250.tls_verify = TlsVerify::None;
@@ -464,6 +473,14 @@ bool parse_command_line(int argc, char** argv, AppConfig& cfg, std::string& erro
         } else {
             error = "unknown option '" + a + "' (see --help)";
             return false;
+        }
+    }
+    // The auto sign-on password never comes from the command line, where
+    // other users of the machine could read it.
+    if (!cfg.tn5250.user.empty() && cfg.tn5250.password.empty()) {
+        if (const char* pw = std::getenv("EM34XX_TN5250_PASSWORD"); pw && *pw) {
+            cfg.tn5250.password = pw;
+            cfg.tn5250.password_from_env = true;
         }
     }
     return true;
@@ -522,6 +539,9 @@ std::string config_to_toml(const AppConfig& cfg) {
         {"codepage", cfg.tn5250.codepage},
         {"env", env},
     });
+    if (!cfg.tn5250.user.empty()) root["tn5250"].as_table()->insert("user", cfg.tn5250.user);
+    if (!cfg.tn5250.password.empty() && !cfg.tn5250.password_from_env)
+        root["tn5250"].as_table()->insert("password", cfg.tn5250.password);
     if (!cfg.twinax.stations.empty()) {
         toml::array stations;
         for (const StationConfig& sc : cfg.twinax.stations) {

@@ -6,6 +6,19 @@
 
 namespace em34xx {
 
+namespace {
+// What tn5250::signon_ebcdic accepts (RFC 2877 section 4).
+bool signon_name(const std::string& s) {
+    if (s.empty() || s.size() > 10) return false;
+    for (char c : s) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '#' ||
+                        c == '$' || c == '_' || c == '@';
+        if (!ok) return false;
+    }
+    return true;
+}
+} // namespace
+
 std::string Tn5250Config::validate() const {
     if (!configured()) return {};
     if (port == 0) return "tn5250 port must be non-zero";
@@ -23,6 +36,17 @@ std::string Tn5250Config::validate() const {
     if (tls_max_version != TlsVersion::Any && tls_max_version < tls_min_version)
         return format("tn5250 tls_min_version %s is newer than tls_max_version %s", tls_version_name(tls_min_version),
                       tls_version_name(tls_max_version));
+    if (user.empty() != password.empty())
+        return user.empty() ? "tn5250 password is set without a user" : "tn5250 user is set without a password";
+    if (!user.empty()) {
+        if (!signon_name(user))
+            return "tn5250 user must be 1 to 10 characters of A-Z, 0-9, #, $, _ and @";
+        if (!signon_name(password))
+            return "tn5250 password must be 1 to 10 characters of A-Z, 0-9, #, $, _ and @ "
+                   "(the DES password substitute of RFC 2877 handles no other)";
+        if (env.count("USER") || env.count("IBMRSEED") || env.count("IBMSUBSPW"))
+            return "tn5250 user/password and env USER, IBMRSEED or IBMSUBSPW contradict each other; drop one";
+    }
     // RFC 2877 section 3: at most 1024 bytes of environment strings; sections
     // 4 and 5 give the lengths of the values the server defines.
     size_t total = device_name.empty() ? 0 : 7 + device_name.size();
@@ -53,6 +77,7 @@ std::string Tn5250Config::describe() const {
     std::string out = format("tn5250: %s:%u%s\n", host.c_str(), port, tls ? " (TLS)" : "");
     out += format("  terminal type %s, device name %s, codepage %s\n", terminal_type.empty() ? "(derived from model and display)" : terminal_type.c_str(),
                   device_name.empty() ? "(host assigned)" : device_name.c_str(), codepage.c_str());
+    if (!user.empty()) out += format("  auto sign-on as %s\n", user.c_str());
     if (tls) {
         std::string how = tls_cert_sha256.empty() ? tls_verify_name(tls_verify) : "pinned " + tls_cert_sha256;
         if (!ca_file.empty()) how += ", CA " + ca_file;

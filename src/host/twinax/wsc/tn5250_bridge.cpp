@@ -17,6 +17,12 @@ Tn5250Config station_session_config(const Tn5250Config& tn5250, const StationCon
                                                  : std::string();
     c.terminal_type = station_terminal_type(tn5250, station, unit_type);
     apply_station_tls(c, station);   // per-station TLS versions and pinned certificate
+    // The user and password are for the [tn5250] system; a station that
+    // goes to another one does not take them there.
+    if (!station.host.empty() && (station.host != tn5250.host || (station.port && station.port != tn5250.port))) {
+        c.user.clear();
+        c.password.clear();
+    }
     if (!station.host.empty()) c.host = station.host;
     if (station.port) c.port = station.port;
     return c;

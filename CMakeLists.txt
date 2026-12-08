@@ -282,6 +282,7 @@ target_link_libraries(em34xx_host PUBLIC em34xx_emu)
 # --- TN5250 client: the host side of the Twinax bridge (src/tn5250) --------
 em34xx_library(em34xx_tn5250
   src/tn5250/client.cpp
+  src/tn5250/signon.cpp
   src/tn5250/codepage.cpp
   src/tn5250/engine.cpp
   src/tn5250/record.cpp

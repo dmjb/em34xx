@@ -65,6 +65,8 @@ TelnetSettings telnet_settings_for(const Tn5250Config& cfg) {
         if (!codepage.empty()) add("CODEPAGE", codepage, true);
         if (!charset.empty()) add("CHARSET", charset, true);
     }
+    s.user = cfg.user;
+    s.password = cfg.password;
     for (const auto& kv : env) {
         const std::string& n = kv.first;
         const bool standard = n == "USER" || n == "JOB" || n == "ACCT" || n == "PRINTER" ||

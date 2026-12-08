@@ -74,6 +74,11 @@ tls_max_version = "any"  # newest version to offer ("any" = no limit)
                          # [[twinax.station]] entries may set their own
                          # tls_min_version / tls_max_version
 codepage = "37"
+# Auto sign-on (RFC 2877, DES password substitute; the password itself is
+# never sent). The password may come from the environment variable
+# EM34XX_TN5250_PASSWORD instead. The host needs QRMTSIGN *VERIFY or *SAMEPRF.
+# user = "MYUSER"
+# password = "..."
 
 [tn5250.env]
 # KBDTYPE = "USB"

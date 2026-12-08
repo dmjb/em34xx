@@ -54,6 +54,12 @@ struct Tn5250Config {
     TlsVersion tls_max_version = TlsVersion::Any;
     std::string codepage = "37";         // EBCDIC CCSID used for translation
     std::map<std::string, std::string> env;  // extra RFC 2877 NEW-ENVIRON variables
+    // Auto sign-on (RFC 2877 section 5, DES password substitute); both or
+    // neither. The password is never written back to a configuration file
+    // that did not hold it (password_from_env).
+    std::string user;
+    std::string password;
+    bool password_from_env = false;      // taken from EM34XX_TN5250_PASSWORD
 
     bool configured() const { return !host.empty(); }
     // Returns an empty string when valid, otherwise a description.

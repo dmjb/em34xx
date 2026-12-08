@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tn5250/telnet.hpp"
 
+#include "tn5250/signon.hpp"
+
 #include "util/strings.hpp"
+
+#include <random>
 
 namespace em34xx {
 namespace tn5250 {
@@ -236,10 +240,12 @@ void TelnetCodec::answer_environ(const std::vector<uint8_t>& req, std::vector<ui
     }
 
     std::string desc = "recv SB NEW-ENVIRON SEND";
+    bool seed_offered = false;
     for (const auto& it : items) {
         std::string n(it.name.begin(), it.name.end());
         if (n.size() == 16 && n.compare(0, 8, "IBMRSEED") == 0) {
             server_seed_.assign(it.name.begin() + 8, it.name.end());
+            seed_offered = true;
             n = "IBMRSEED<" + hex_bytes(server_seed_.data(), server_seed_.size()) + ">";
         }
         desc += it.user ? " USERVAR" : " VAR";
@@ -276,6 +282,44 @@ void TelnetCodec::answer_environ(const std::vector<uint8_t>& req, std::vector<ui
         sent += v.name + "=";
         if (loggable_variable(v.name)) sent += std::string(v.value.begin(), v.value.end());
         else sent += format("(%zu bytes)", v.value.size());
+    }
+    // Auto sign-on, only in answer to a request that carries the seed.
+    if (!settings_.user.empty() && !settings_.password.empty()) {
+        DesBlock server{}, client = settings_.client_seed, substitute{};
+        if (seed_offered) {
+            std::copy(server_seed_.begin(), server_seed_.end(), server.begin());
+            bool zero = true;
+            for (uint8_t b : client) zero = zero && b == 0;
+            while (zero) {   // an all-zero seed would announce a clear-text password
+                std::random_device rd;
+                for (uint8_t& b : client) {
+                    b = uint8_t(rd());
+                    zero = zero && b == 0;
+                }
+            }
+        }
+        if (!seed_offered) {
+            note("  (no server seed in this request: not signing on)");
+        } else if (!password_substitute(settings_.user, settings_.password, server, client, substitute)) {
+            note("  (user or password not valid for a password substitute: not signing on)");
+        } else {
+            std::string user;
+            for (char c : settings_.user) user += (c >= 'a' && c <= 'z') ? char(c - 'a' + 'A') : c;
+            reply.push_back(ENV_VAR);
+            append_escaped_env(reply, reinterpret_cast<const uint8_t*>("USER"), 4);
+            reply.push_back(ENV_VALUE);
+            append_escaped_env(reply, reinterpret_cast<const uint8_t*>(user.data()), user.size());
+            reply.push_back(ENV_USERVAR);
+            append_escaped_env(reply, reinterpret_cast<const uint8_t*>("IBMRSEED"), 8);
+            reply.push_back(ENV_VALUE);
+            append_escaped_env(reply, client.data(), client.size());
+            reply.push_back(ENV_USERVAR);
+            append_escaped_env(reply, reinterpret_cast<const uint8_t*>("IBMSUBSPW"), 9);
+            reply.push_back(ENV_VALUE);
+            append_escaped_env(reply, substitute.data(), substitute.size());
+            sent += " VAR USER=" + user + " USERVAR IBMRSEED=(8 bytes) USERVAR IBMSUBSPW=(8 bytes)";
+            signon_sent_ = true;
+        }
     }
     reply.insert(reply.end(), {IAC, SE});
     note(sent);
