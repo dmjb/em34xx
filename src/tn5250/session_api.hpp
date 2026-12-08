@@ -181,6 +181,7 @@ enum class Key : uint8_t {
     Help,              // Help: AID F3 normally, error help in error state
     Attention,
     SysReq,
+    TestRequest,
 };
 
 inline const char* key_name(Key k) {
@@ -207,6 +208,7 @@ inline const char* key_name(Key k) {
     case Key::Help: return "Help";
     case Key::Attention: return "Attention";
     case Key::SysReq: return "SysReq";
+    case Key::TestRequest: return "TestRequest";
     }
     return "?";
 }

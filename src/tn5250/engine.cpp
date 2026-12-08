@@ -527,11 +527,14 @@ void Engine::cmd_write_to_display(const std::vector<uint8_t>& d, size_t& i) {
         const bool after_sf = sf_follow;
         sf_follow = false;
         switch (b) {
-        case 0x11: {  // SBA (FR 15.6.4); row r column 0 only before an SF
+        case 0x11: {  // SBA (FR 15.6.4)
             need(2);
             const uint8_t r = d[i], c = d[i + 1];
             i += 2;
-            if (c == 0 && r >= 1 && r <= rows_ && i < d.size() && d[i] == 0x1D) addr = (r - 1) * cols_ - 1;
+            // Row 1 column 0 is valid only before the SF of a Row 1/Column 1
+            // field (FR 15.6.4, RFC 1205 5.2); any other zero is a parameter
+            // error.
+            if (r == 1 && c == 0 && i < d.size() && d[i] == 0x1D) addr = -1;
             else addr = address(r, c);
             break;
         }
@@ -653,6 +656,10 @@ void Engine::cmd_write_to_display(const std::vector<uint8_t>& d, size_t& i) {
             const int start = addr + 1;
             if (start < 0 || start >= size()) throw Error{kSenseFieldAddress};
             if (input && len < 1) throw Error{kSenseFieldLength};
+            // RFC 1205 5.2: a Row 1/Column 1 input field has no attribute
+            // position, so it may not be nondisplay. The RFC names no sense
+            // code; the invalid-attribute one is used [design].
+            if (input && addr < 0 && attr_nondisplay(attr)) throw Error{kSenseFieldAttr};
             if (start + len > size()) throw Error{kSenseFieldPastEnd};
             if (addr >= 0) set_ch(addr, attr);
             if (input) {
@@ -829,13 +836,15 @@ std::vector<uint8_t> Engine::query_reply() const {
     put16(r, 0x0100);                                   // 256 input fields
     r.push_back(0x00);                                  // no WSC customization
     r.insert(r.end(), 2, 0x00);                         // reserved
-    // Device capabilities, 22 bytes. Byte 0: Read MDT Alternate (0x20),
+    // Device capabilities, 22 bytes. Byte 0: Row 1/Column 1 fields (0x40,
+    // "limited support", the only level FR Table 89 and RFC 1205 define),
+    // Read MDT Alternate (0x20),
     // PA1/PA2 (0x10), PA3 (0x08), MC/TD/transparent FCW (0x02), Read
     // Modified Immediate Alternate (0x01). Byte 1: 27x132 (0x20) only when
     // the device has it, 24x80 (0x10) always, colour (0x01) on the FC.
     // Nothing else is claimed: no extended attributes, GUI, DBCS or
     // graphics.
-    r.push_back(0x3B);
+    r.push_back(0x7B);
     r.push_back(uint8_t(0x10 | (opt_.wide ? 0x20 : 0) | (opt_.color ? 0x01 : 0)));
     r.insert(r.end(), 20, 0x00);
     return r;
@@ -925,7 +934,7 @@ std::vector<uint8_t> Engine::build_read_reply(uint8_t cmd, uint8_t aid, bool imm
         out.push_back(uint8_t(f.start / cols_ + 1));
         out.push_back(uint8_t(f.start % cols_ + 1));
         const auto v = field_data(f, keep_nulls, false);
-        if (f.transparent()) {
+        if (f.transparent()) {  // FR p. 15-107 (Read MDT Fields, note): TD, length, data
             out.push_back(0x10);
             put16(out, unsigned(v.size()));
         }
@@ -1368,6 +1377,12 @@ KeyResult Engine::key_function(Key key) {
         }
         if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
         return send_aid(Aid::Help);
+    case Key::TestRequest:
+        // RFC 1205 section 3: a header-only record with TRQ, the telnet
+        // form of the 5494's REQTEST (FR 13). Like Attention it works
+        // locked or unlocked.
+        send(kOpNoOp, kFlagTrq, {});
+        return KeyResult::Accepted;
     case Key::SysReq:
         // RFC 1205 4.3: a header-only record with SRQ; the host answers
         // with Cancel Invite / Save Screen / its menu.

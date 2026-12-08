@@ -46,7 +46,13 @@ TelnetSettings telnet_settings_for(const Tn5250Config& cfg) {
         env.erase(it);
         return v;
     };
-    if (!cfg.device_name.empty()) add("DEVNAME", cfg.device_name, true);
+    // RFC 2877 section 4: system object names go in upper case.
+    if (!cfg.device_name.empty()) {
+        std::string name = cfg.device_name;
+        for (char& c : name)
+            if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+        add("DEVNAME", name, true);
+    }
     env.erase("DEVNAME");
     const CodePage* cp = CodePage::find(cfg.codepage);
     const std::string kbd = take("KBDTYPE", cp ? cp->kbdtype() : "");
@@ -226,6 +232,12 @@ void Client::run_session() {
         if (full) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         else n = t->recv(buf.data(), buf.size(), 10);
         if (n < 0) {
+            if (codec.device_name_refused() && state_ != ConnState::Ready) {
+                // RFC 2877 section 6: the host asked for another device name,
+                // got the same one and hung up.
+                fail("host refused device name '" + cfg_.device_name + "' (in use, or not valid for this session)");
+                break;
+            }
             log("connection closed by host");
             state_ = ConnState::Closed;
             break;

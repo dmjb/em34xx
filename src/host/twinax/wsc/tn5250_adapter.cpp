@@ -77,7 +77,8 @@ void Tn5250DisplayAdapter::operator_action(const OperatorAction& a) {
     case KeyFunction::EraseInput: k = Key::EraseInput; break;
     case KeyFunction::Reset: k = Key::Reset; break;
     case KeyFunction::FieldMark: k = Key::FieldMark; break;
-    default: return;   // Hex, Record/Play, Test, Set CP: not modelled by the engine
+    case KeyFunction::Test: k = Key::TestRequest; break;
+    default: return;   // Hex, Record/Play, Set CP: not modelled by the engine
     }
     session_.key_function(k);
 }

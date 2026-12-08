@@ -23,8 +23,21 @@ std::string Tn5250Config::validate() const {
     if (tls_max_version != TlsVersion::Any && tls_max_version < tls_min_version)
         return format("tn5250 tls_min_version %s is newer than tls_max_version %s", tls_version_name(tls_min_version),
                       tls_version_name(tls_max_version));
-    for (const auto& kv : env)
+    // RFC 2877 section 3: at most 1024 bytes of environment strings; sections
+    // 4 and 5 give the lengths of the values the server defines.
+    size_t total = device_name.empty() ? 0 : 7 + device_name.size();
+    for (const auto& kv : env) {
         if (kv.first.empty()) return "tn5250 environment variable with empty name";
+        total += kv.first.size() + kv.second.size();
+        size_t limit = 0;
+        if (kv.first == "KBDTYPE") limit = 3;
+        else if (kv.first == "CODEPAGE" || kv.first == "CHARSET") limit = 5;
+        else if (kv.first == "USER" || kv.first == "IBMCURLIB" || kv.first == "IBMIMENU" || kv.first == "IBMPROGRAM")
+            limit = 10;
+        if (limit && kv.second.size() > limit)
+            return format("tn5250 environment variable %s is longer than %zu characters", kv.first.c_str(), limit);
+    }
+    if (total > 1024) return "tn5250 environment variables exceed 1024 bytes (RFC 2877 section 3)";
     return {};
 }
 

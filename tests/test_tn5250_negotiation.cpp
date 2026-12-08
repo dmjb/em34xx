@@ -172,6 +172,34 @@ TEST_CASE("tn5250 negotiation: SEND for one variable answers only that one") {
                         str("EM34XX01"), {IAC, SE}}));
 }
 
+TEST_CASE("tn5250 negotiation: DEVNAME asked for again means the host refused it (RFC 2877 6)") {
+    Harness h(settings_3477());
+    h.feed({IAC, DO, OPT_NEW_ENVIRON});
+    h.feed({IAC, SB, OPT_NEW_ENVIRON, ENV_SEND, ENV_VAR, ENV_USERVAR, IAC, SE});
+    CHECK_FALSE(h.codec.device_name_refused());
+    const Bytes reply =
+        h.feed(cat({{IAC, SB, OPT_NEW_ENVIRON, ENV_SEND, ENV_USERVAR}, str("DEVNAME"), {IAC, SE}}));
+    CHECK(reply == cat({{IAC, SB, OPT_NEW_ENVIRON, ENV_IS, ENV_USERVAR}, str("DEVNAME"), {ENV_VALUE},
+                        str("EM34XX01"), {IAC, SE}}));
+    CHECK(h.codec.device_name_refused());
+}
+
+TEST_CASE("tn5250 settings: device name in upper case; RFC 2877 environment limits") {
+    Tn5250Config cfg;
+    cfg.host = "h";
+    cfg.device_name = "dsp_a01";
+    const TelnetSettings s = telnet_settings_for(cfg);
+    REQUIRE_FALSE(s.environment.empty());
+    CHECK(s.environment[0].name == "DEVNAME");
+    CHECK(std::string(s.environment[0].value.begin(), s.environment[0].value.end()) == "DSP_A01");
+    CHECK(cfg.validate().empty());
+    cfg.env["KBDTYPE"] = "USBX";
+    CHECK(cfg.validate().find("KBDTYPE") != std::string::npos);
+    cfg.env["KBDTYPE"] = "USB";
+    cfg.env["NOTE"] = std::string(1024, 'x');
+    CHECK(cfg.validate().find("1024") != std::string::npos);
+}
+
 TEST_CASE("tn5250 settings: DEVNAME only when configured; KBDTYPE only when known") {
     Tn5250Config cfg;
     cfg.host = "h";
