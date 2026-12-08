@@ -618,6 +618,36 @@ decodes the straps and the display type, waits for vertical retrace, loads
 the display timing and mode blocks and `20140/41/49`, resets the keyboard
 and reaches `call D000:13B6`, the first call into a missing segment.
 
+## Calculator
+
+`54G0010` has a local calculator: the control program carries "CALC" next
+to "IMPORT/EXPORT", a Setup Calculator panel (decimal point: period or
+comma), Calculator Help Information (decimal and hexadecimal bases), the
+hints "Alt+F1=Exit Calculator" and "Box Summation", in every setup
+language (observed in the image). None of the 3477, 3483 or 3472 images
+has it. em34xx has no code for it; the terminal's firmware runs it.
+
+Observed on the 3487 model (green, 122-key keyboard, a saved setup,
+`--twinax-host wsc`, no host session), driven from the monitor:
+
+- The terminal's Alt+F1 (Alt `19` + F1) opens it on the status line as
+  `CALC[expression]=[result]`, and Alt+F1 again closes it, back to the
+  screen as it was. The host link plays no part.
+- Digits and operators come from the terminal's numeric keypad; keypad
+  Enter evaluates: `12/34` gave `0.35294117647`, and the result stays for
+  the next expression. Main-row digits and the terminal's Enter (Right
+  Ctrl) are refused with operator error `9061` in the status line.
+- On the default keymap (`pcomm`) host Alt+F1 is Help, so the calculator
+  cannot be reached that way; `--keymap positional` reaches it with
+  host Alt+F1. On that keymap the host keypad is positional too, so its
+  `*` key enters `/` (the 122-key keypad is laid out differently).
+
+Not checked: the Setup Calculator panel, the hexadecimal base, the help
+screen, Box Summation and Import/Export (hypothesis: they move values
+between the calculator and the screen), and the Enhanced keyboard (with a
+setup saved on the 122-key keyboard the terminal did not come on line with
+`--keyboard enhanced`, a separate issue).
+
 ## Pointing device and the enhanced user interface (observed by the owner)
 
 The second port takes a **PS/2 mouse or a light pen**. With a mouse plugged
