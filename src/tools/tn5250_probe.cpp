@@ -2,7 +2,9 @@
 // tn5250-probe: connect to a TN5250 server, negotiate, wait for the first
 // screen and print it as text, together with the negotiation log.
 //
-// It never signs on and never sends user input: it waits until the host
+// It never sends user input. With --user it asks for auto sign-on (RFC 2877
+// password substitute; the password comes from EM34XX_TN5250_PASSWORD), so
+// the first screen is then the user's initial one. It waits until the host
 // has written a screen and armed a read (or the keyboard unlocks), prints,
 // and disconnects.
 #include "host/host_config.hpp"
@@ -23,8 +25,8 @@ namespace {
 
 void usage() {
     std::fprintf(stderr,
-                 "usage: tn5250-probe HOST [PORT] [--ttype TYPE | --mono] [--devname NAME]\n"
-                 "                    [--codepage 37|500|273] [--env NAME=VALUE] [--timeout SECONDS]\n"
+                 "usage: tn5250-probe HOST [PORT] [--ttype TYPE | --mono] [--devname NAME] [--user NAME]\n"
+                 "                    [--codepage 37|500|273] [--env NAME=VALUE] [--timeout SECONDS] [--hold SECONDS]\n"
                  "                    [--fields] [--tls [--insecure | --pin SHA256] [--ca FILE]\n"
                  "                    [--tls-min VER] [--tls-max VER]]\n"
                  "  --tls        TLS from the first byte; PORT defaults to 992. The server\n"
@@ -53,6 +55,7 @@ std::string row_text(const Engine& e, int r, const CodePage& cp) {
 int main(int argc, char** argv) {
     Tn5250Config cfg;
     int timeout = 15;
+    int hold = 0;   // seconds to keep the session open after the first screen
     bool show_fields = false;
     int port = 0;
     for (int i = 1; i < argc; ++i) {
@@ -64,8 +67,13 @@ int main(int argc, char** argv) {
         if (a == "--ttype") cfg.terminal_type = next();
         else if (a == "--mono") cfg.terminal_type = "IBM-3477-FG";
         else if (a == "--devname") cfg.device_name = next();
+        else if (a == "--user") {
+            cfg.user = next();
+            if (const char* pw = std::getenv("EM34XX_TN5250_PASSWORD")) cfg.password = pw;
+        }
         else if (a == "--codepage") cfg.codepage = next();
         else if (a == "--timeout") timeout = std::atoi(next().c_str());
+        else if (a == "--hold") hold = std::atoi(next().c_str());
         else if (a == "--fields") show_fields = true;
         else if (a == "--tls") cfg.tls = true;
         else if (a == "--insecure") { cfg.tls = true; cfg.tls_verify = TlsVerify::None; }
@@ -105,7 +113,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("== negotiation log\n");
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeout);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeout + hold);
     bool got_screen = false;
     auto settled_since = std::chrono::steady_clock::time_point{};
     while (std::chrono::steady_clock::now() < deadline) {
@@ -120,7 +128,7 @@ int main(int argc, char** argv) {
             settled_since = std::chrono::steady_clock::now();
         }
         // Give the host a moment for any trailing records, then stop.
-        if (got_screen && std::chrono::steady_clock::now() - settled_since > std::chrono::milliseconds(500)) break;
+        if (got_screen && std::chrono::steady_clock::now() - settled_since > std::chrono::milliseconds(500 + 1000 * hold)) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     client.stop();

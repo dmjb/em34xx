@@ -222,6 +222,7 @@ void Client::run_session() {
     TelnetCodec codec(telnet_settings_for(cfg_));
     std::vector<uint8_t> buf(8192), reply;
     std::vector<std::vector<uint8_t>> records;
+    bool got_record = false;
     while (!stop_) {
         // Backpressure: while the owner has not pumped what is queued, leave
         // the rest in the socket.
@@ -234,9 +235,11 @@ void Client::run_session() {
         if (full) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         else n = t->recv(buf.data(), buf.size(), 10);
         if (n < 0) {
-            if (codec.device_name_refused() && state_ != ConnState::Ready) {
+            if (codec.device_name_refused() && !got_record) {
                 // RFC 2877 section 6: the host asked for another device name,
-                // got the same one and hung up.
+                // got the same one and hung up without sending a screen
+                // (observed, OS/400 V5R2: it finishes the option negotiation
+                // first, so the session may already be in transparent mode).
                 fail("host refused device name '" + cfg_.device_name + "' (in use, or not valid for this session)");
                 break;
             }
@@ -262,6 +265,7 @@ void Client::run_session() {
                 log("5250 transparent mode (BINARY + EOR both ways, terminal type sent)");
             }
             for (const auto& raw : records) {
+                got_record = true;
                 Record rec;
                 std::string why, warn;
                 if (!decode_record(raw, rec, why, &warn)) {
