@@ -13,6 +13,7 @@
 
 #include "ebcdic/codepage.hpp"
 #include "tn5250/session_api.hpp"
+#include "tn5250/text_support.hpp"
 
 #include <cstdint>
 #include <string>
@@ -74,6 +75,10 @@ enum SenseCode : uint32_t {
     kSenseExtAttr = 0x1005012F,
     kSenseFaxNotSupported = 0x10050148,
     kSenseSfParameter = 0x10050112,
+    kSenseSfMinorLength = 0x10050113,  // structured field minor structure length not valid
+    kSenseSfMinorParam = 0x10050114,   // parameter not valid in a minor structure
+    kSenseNotInWp = 0x1005011B,        // data stream command not valid in WP mode
+    kSenseNotInDp = 0x1005011C,        // data stream command not valid in DP mode
     kSenseLsidNotAssigned = 0x10050180,
 };
 
@@ -86,6 +91,10 @@ struct EngineOptions {
     // The session's EBCDIC code page, for the national letters monocase and
     // alphabetic-only fields know (FR 15-20); null: CCSID 37.
     const ebcdic::CodePage* codepage = nullptr;
+    // Text support (WP mode, FR 15.27.4): the text structured fields are
+    // accepted. Work in progress: off, they are refused as unclaimed
+    // structured fields, and the Query Reply never claims text support.
+    bool text_support = false;
     // Derive the above from an RFC 1091 terminal type such as IBM-3477-FG.
     static EngineOptions for_terminal_type(const std::string& ttype);
 };
@@ -94,6 +103,27 @@ struct EngineOptions {
 // kinds, and the save image stores the count in one byte. More give sense
 // 10050129.
 constexpr size_t kMaxFcws = 32;
+
+// What a display in WP mode holds from the text structured fields (FR
+// 15.27.4). The screen itself stays in the cells.
+struct WpState {
+    bool active = false;              // WP mode; DP mode when false
+    text::ScreenFormat format;
+    text::ScaleLines scale;
+    text::PendingOperations pending;
+    text::SpecialCharacters special;
+    text::FakeDpKeys fake_dp;
+};
+
+// The downloaded tables. FR keeps one set for the whole controller, shared by
+// every display; a TN5250 session is one display, so each engine has its own
+// [design]. A WP screen keeps them across Clear Unit and Save/Restore.
+struct WpTables {
+    text::TableSet audit_window;
+    text::TableSet command_keys;
+    text::TableSet error_messages;
+    text::TableSet pitch;
+};
 
 struct Field {
     int start = 0;                    // address of the first data position
@@ -151,6 +181,8 @@ public:
     bool read_pending() const { return read_cmd_ != 0; }
     uint8_t pending_aid() const { return pending_aid_; }
     const EngineOptions& options() const { return opt_; }
+    const WpState& wp() const { return wp_; }
+    const WpTables& wp_tables() const { return wp_tables_; }
     // Builds the 5250 Query Reply (FR 15.27.2 Table 88/89) with its
     // leading cursor address and AID.
     std::vector<uint8_t> query_reply() const;
@@ -171,6 +203,8 @@ private:
     void cmd_read(uint8_t cmd, uint8_t cc0, uint8_t cc1);
     void cmd_roll(uint8_t b1, uint8_t top, uint8_t bottom);
     void cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i);
+    // DEFINE TEXT SCREEN FORMAT: into WP mode (FR 15-144).
+    void enter_wp_mode(const text::ScreenFormat& f);
     void check_continued_entry(uint16_t ffw, const std::vector<uint16_t>& fcws) const;   // FR 15-25
     void apply_cc0(uint8_t cc0);
     void apply_cc1(uint8_t cc1, int cursor_order);
@@ -282,6 +316,9 @@ private:
 
     unsigned record_replies_ = 0;     // replies sent for the current host record
     size_t record_cells_ = 0;         // cells touched by repeat-type operations
+
+    WpState wp_;
+    WpTables wp_tables_;
 
     uint64_t generation_ = 1;
     Rect dirty_;

@@ -165,7 +165,7 @@ void adjust_copy(std::vector<uint8_t>& v, uint8_t fill) {
 // (FR 15-14). Claiming them needs READ SCREEN WITH EXTENDED ATTRIBUTES too.
 constexpr bool kExtendedAttributes = false;
 
-constexpr uint8_t kImageVersion = 3;
+constexpr uint8_t kImageVersion = 4;   // 4: WP mode state
 // Largest save image Save Screen returns: with its 04 13 LL prefix it must
 // fit a logical record, and its own length field is 16 bits.
 constexpr size_t kMaxImageSize = kMaxRecordData - 4;
@@ -419,6 +419,12 @@ void Engine::process_stream(const std::vector<uint8_t>& d, uint8_t opcode) {
             i += 2;
             if (saved_partial && (cmd == 0x02 || cmd == 0x03 || cmd == 0x72 || cmd == 0x83))
                 throw Error{kSenseAfterSavePartial};
+            // In WP mode only these commands are valid (FR Table 15-1); READ
+            // SCREEN WITH EXTENDED ATTRIBUTES (64) is too, but the engine
+            // has no such command. The structured fields are checked by type.
+            if (wp_.active && !(cmd == 0x40 || cmd == 0x20 || cmd == 0x50 || cmd == 0x21 || cmd == 0x62 ||
+                                cmd == 0x02 || cmd == 0x12 || cmd == 0x16 || cmd == 0xF3))
+                throw Error{kSenseNotInWp};
             switch (cmd) {
             case 0x40: cmd_clear_unit(24, 80); break;
             case 0x20: {  // Clear Unit Alternate (FR 15.4)
@@ -561,6 +567,10 @@ void Engine::count_cells(size_t n) {
 
 void Engine::cmd_clear_unit(int r, int c) {
     count_cells(size_t(r * c));
+    // FR does not say what takes a display out of WP mode. CLEAR UNIT,
+    // which clears the screen and the format table, is taken to [hypothesis];
+    // the downloaded tables stay.
+    wp_ = WpState{};
     rows_ = r;
     cols_ = c;
     cells_.assign(size_t(size()), Cell{});
@@ -1049,31 +1059,140 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
     // WSF is taken so [design], so structured fields run to the end of the
     // record. An 04 here is the high byte of a
     // length, not the ESC of another command.
-    // Every structured field is checked before any Query is answered, so a
-    // record that is refused gets only the negative response.
+    // Every structured field is checked before any is acted on [design], so
+    // a record that is refused gets only the negative response and changes
+    // nothing. The check follows the mode each field leaves the display in.
+    struct Action {
+        uint8_t type = 0;
+        text::ScreenFormat format;
+        text::ScaleLines scale;
+        text::PendingOperations pending;
+        text::SpecialCharacters special;
+        text::FakeDpKeys fake_dp;
+        text::TableUpdate table;
+    };
+    std::vector<Action> actions;
+    bool wp = wp_.active;
+    text::FakeDpKeys fake_dp = wp_.fake_dp;
+    WpTables tables = wp_tables_;   // later table commands see earlier ones' IDs
+    const text::Screen screen{rows_, cols_};
     int queries = 0;
     while (i < d.size()) {
         if (i + 4 > d.size()) throw Error{kSensePrematureEnd};
         const size_t ll = (size_t(d[i]) << 8) | d[i + 1];
         if (ll < 4) throw Error{kSenseSfLength};
         if (i + ll > d.size()) throw Error{kSensePrematureEnd};
-        const uint8_t cls = d[i + 2], type = d[i + 3];
+        const uint8_t* p = d.data() + i;
+        const uint8_t cls = p[2], type = p[3];
         if (cls == 0xD9 && type == 0x70) {
-            // 5250 QUERY: LL 0005, F1 00 (FR 15-133, Table 87).
+            // 5250 QUERY: LL 0005, F1 00 (FR 15-133, Table 87); valid in
+            // both modes (FR 15-133).
             if (ll != 5) throw Error{kSenseSfLength};
-            if (d[i + 4] != 0x00) throw Error{kSenseSfParameter};
+            if (p[4] != 0x00) throw Error{kSenseSfParameter};
             count_reply();
             ++queries;
+            Action a;
+            a.type = 0x70;
+            actions.push_back(std::move(a));
+        } else if (opt_.text_support && cls == 0xD9 && text::is_outbound_type(type)) {
+            // Text support (FR 15.27.4). DEFINE TEXT SCREEN FORMAT puts the
+            // display in WP mode and comes before the other WP commands
+            // (FR 15-144); those are not valid in DP mode (FR Table 15-1
+            // note 2, sense 1005011C). The four table downloads are
+            // accepted in either mode [design]: they belong to the whole
+            // controller, not to one display's mode.
+            const bool table = type == text::kAuditWindowTable || type == text::kCommandKeyFunction ||
+                               type == text::kOperatorErrorMessages || type == text::kPitchTable;
+            if (!wp && type != text::kTextScreenFormat && !table) throw Error{kSenseNotInDp};
+            Action a;
+            a.type = type;
+            uint32_t sense = 0;
+            switch (type) {
+            case text::kTextScreenFormat:
+                sense = text::parse_screen_format(p, ll, screen, a.format);
+                if (!sense) {
+                    wp = true;
+                    if (a.format.clear_screen()) count_cells(size_t(size()));
+                }
+                break;
+            case text::kScaleLine: sense = text::parse_scale_lines(p, ll, screen, a.scale); break;
+            case text::kPendingOperations: sense = text::parse_pending_operations(p, ll, screen, a.pending); break;
+            case text::kSpecialCharacters: sense = text::parse_special_characters(p, ll, a.special); break;
+            case text::kFakeDpCommandKeys:
+                a.fake_dp = fake_dp;
+                sense = text::parse_fake_dp_keys(p, ll, a.fake_dp);
+                if (!sense) fake_dp = a.fake_dp;
+                break;
+            case text::kAuditWindowTable:
+            case text::kCommandKeyFunction:
+            case text::kOperatorErrorMessages:
+            case text::kPitchTable: {
+                text::TableSet& set = type == text::kAuditWindowTable     ? tables.audit_window
+                                      : type == text::kCommandKeyFunction ? tables.command_keys
+                                      : type == text::kOperatorErrorMessages ? tables.error_messages
+                                                                              : tables.pitch;
+                sense = text::parse_table(p, ll, set, a.table);
+                if (!sense) text::apply_table(set, a.table);
+                break;
+            }
+            default:
+                // READ TEXT SCREEN and WRITE TEXT SCREEN: not yet.
+                TN_LOG("tn5250", Info, "text structured field type %02X not implemented", type);
+                sense = kSenseSfClassType;
+                break;
+            }
+            if (sense) throw Error{sense};
+            actions.push_back(std::move(a));
         } else {
-            // Query Station State, text support, pass-through and the rest
-            // are not claimed in the Query reply: class/type not valid
-            // (FR 13-32), so a host waiting for an answer gets one.
+            // Query Station State, pass-through and the rest are not claimed
+            // in the Query reply: class/type not valid (FR 13-32), so a host
+            // waiting for an answer gets one. In WP mode only the WP
+            // structured fields (and the Query) are valid (FR Table 15-1
+            // note 3).
             TN_LOG("tn5250", Info, "structured field class %02X type %02X refused", cls, type);
-            throw Error{kSenseSfClassType};
+            throw Error{wp && cls == 0xD9 ? kSenseNotInWp : kSenseSfClassType};
         }
         i += ll;
     }
+    for (const Action& a : actions) {
+        switch (a.type) {
+        case 0x70: break;
+        case text::kTextScreenFormat: enter_wp_mode(a.format); break;
+        case text::kScaleLine: wp_.scale = a.scale; break;
+        case text::kPendingOperations: wp_.pending = a.pending; break;
+        case text::kSpecialCharacters: wp_.special = a.special; break;
+        case text::kFakeDpCommandKeys: wp_.fake_dp = a.fake_dp; break;
+        default: break;
+        }
+    }
+    wp_tables_ = std::move(tables);
     for (int q = 0; q < queries; ++q) send(kOpNoOp, 0, query_reply());
+}
+
+void Engine::enter_wp_mode(const text::ScreenFormat& f) {
+    // DEFINE TEXT SCREEN FORMAT clears any outstanding error condition and
+    // puts the display in WP mode (FR 15-144); F1 bit 5 off clears the
+    // screen "as normal". In WP mode the format table holds no DP fields
+    // [hypothesis: FR 15-2 says the format tables become storage buffers],
+    // and a DP read outstanding is ended [hypothesis].
+    if (error_ != ErrorState::None) restore_error_line();
+    wp_ = WpState{};
+    wp_.active = true;
+    wp_.format = f;
+    fields_.clear();
+    read_cmd_ = 0;
+    active_field_ = -1;
+    fer_wait_ = false;
+    insert_ = false;
+    hex_ = 0;
+    if (f.clear_screen()) {
+        for (int a = 0; a < size(); ++a) {
+            set_ch(a, kNull);
+            set_ext(a, 0, 0);
+            cells_[size_t(a)].ext_text = 0;
+        }
+    }
+    changed();
 }
 
 std::vector<uint8_t> Engine::query_reply() const {
@@ -1296,6 +1415,30 @@ std::vector<uint8_t> Engine::save_image() const {
     planes(cells_);
     put16(v, unsigned(saved_error_line_.size()));
     planes(saved_error_line_);
+    // WP mode (version 4). The text ECB plane is kept only in WP mode.
+    v.push_back(wp_.active);
+    if (wp_.active) {
+        const text::ScreenFormat& f = wp_.format;
+        v.insert(v.end(), {f.ll, f.f1, f.f2});
+        put16(v, f.body_height);
+        v.insert(v.end(), {f.status_row, f.scale_row, f.line_cmd_size, f.pitch_col, f.first_line});
+        const text::PendingOperations& po = wp_.pending;
+        v.insert(v.end(), {po.f1, uint8_t(po.has_operation), po.f2, po.displaced[0], po.displaced[1], po.displaced[2]});
+        put16(v, po.start_row);
+        put16(v, po.start_col);
+        v.insert(v.end(), {uint8_t(wp_.special.has_pair), wp_.special.symbol_key, wp_.special.value});
+        put16(v, wp_.fake_dp.core);
+        put16(v, unsigned(wp_.fake_dp.top_row >> 16));
+        put16(v, unsigned(wp_.fake_dp.top_row & 0xFFFF));
+        v.insert(v.end(), {wp_.scale.rtl_offset, wp_.scale.offset, uint8_t(wp_.scale.lines.size())});
+        for (const text::ScaleLine& l : wp_.scale.lines) {
+            v.insert(v.end(), {l.flags, l.id, uint8_t(l.marks.size())});
+            for (const auto& m : l.marks) v.insert(v.end(), {m.column, m.symbol});
+        }
+        std::vector<uint8_t> t;
+        for (const Cell& x : cells_) t.push_back(x.ext_text);
+        rle_encode(v, t);
+    }
     v[5] = uint8_t(v.size() >> 8);
     v[6] = uint8_t(v.size());
     return v;
@@ -1364,6 +1507,49 @@ bool Engine::restore_image(const uint8_t* p, size_t n, size_t& used, bool dry_ru
     const unsigned ns = rd.u16();
     if (!rd.ok() || (ns != 0 && ns != unsigned(c))) return false;
     if (ns && !planes(saved, ns)) return false;
+    WpState wp;
+    std::vector<uint8_t> text_plane;
+    wp.active = rd.u8() != 0;
+    if (wp.active) {
+        text::ScreenFormat& f = wp.format;
+        f.ll = rd.u8();
+        f.f1 = rd.u8();
+        f.f2 = rd.u8();
+        f.body_height = uint16_t(rd.u16());
+        f.status_row = rd.u8();
+        f.scale_row = rd.u8();
+        f.line_cmd_size = rd.u8();
+        f.pitch_col = rd.u8();
+        f.first_line = rd.u8();
+        text::PendingOperations& po = wp.pending;
+        po.f1 = rd.u8();
+        po.has_operation = rd.u8() != 0;
+        po.f2 = rd.u8();
+        for (uint8_t& b : po.displaced) b = rd.u8();
+        po.start_row = uint16_t(rd.u16());
+        po.start_col = uint16_t(rd.u16());
+        wp.special.has_pair = rd.u8() != 0;
+        wp.special.symbol_key = rd.u8();
+        wp.special.value = rd.u8();
+        wp.fake_dp.core = uint16_t(rd.u16());
+        wp.fake_dp.top_row = uint32_t(rd.u16()) << 16;
+        wp.fake_dp.top_row |= rd.u16();
+        wp.scale.rtl_offset = rd.u8();
+        wp.scale.offset = rd.u8();
+        const unsigned nl = rd.u8();
+        for (unsigned k = 0; k < nl && rd.ok(); ++k) {
+            text::ScaleLine l;
+            l.flags = rd.u8();
+            l.id = rd.u8();
+            const unsigned nm = rd.u8();
+            for (unsigned m = 0; m < nm && rd.ok(); ++m) {
+                const uint8_t col = rd.u8();
+                l.marks.push_back({col, rd.u8()});
+            }
+            wp.scale.lines.push_back(std::move(l));
+        }
+        if (!rd.rle(text_plane, size_t(sz))) return false;
+    }
     if (!rd.ok()) return false;
     if (dry_run) {
         used = len;
@@ -1397,6 +1583,9 @@ bool Engine::restore_image(const uint8_t* p, size_t n, size_t& used, bool dry_ru
     saved_error_line_ = std::move(saved);
     active_field_ = active == 0xFFFF ? -1 : int(active);
     fer_wait_ = fer;
+    if (wp.active)
+        for (size_t k = 0; k < cells_.size(); ++k) cells_[k].ext_text = text_plane[k];
+    wp_ = std::move(wp);
     for (Cell& x : cells_) x.attr = 0;  // force refresh_attrs to recompute
     dirty_ = Rect{};
     dirty_.add(0, 0);
