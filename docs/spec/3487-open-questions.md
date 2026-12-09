@@ -47,3 +47,16 @@ with more vectors or with the IBM documents.
   the time the same on a real 3487 (it includes the power-on tests)? Resets
   to the other devices (`22`, `42`, `E2`) are invalid; `62` is End of
   Queue and `A2` is accepted. What does `A2` reset?
+
+## Link (keystrokes and errors)
+
+- **Hardware.** A keystroke that is not acknowledged is withdrawn (byte 2
+  `00` at a new level) at the first poll 60-120 ms after it was shown. The
+  withdrawal is the firmware's; the level change that comes with it is
+  em34xx's link model, which changes the level for every byte the firmware
+  posts. Does a real 3487 change the level for a posted `00`?
+- **Hardware.** Line parity errors: what the station answers (the status bit
+  40), what it does with the message that had the error, and whether a
+  reset-LPE poll (`50`/`70`) is needed. The vectors cannot produce one.
+- The response level right after Set Mode depends on what the station has
+  posted since; the vectors only compare levels.

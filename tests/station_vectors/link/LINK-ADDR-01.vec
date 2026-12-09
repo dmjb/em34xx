@@ -1,0 +1,13 @@
+vector LINK-ADDR-01
+title The station answers only at its own address
+covers S-LINK-1
+level 54G0010
+start online 0
+send 10/1
+expect none
+send 10/2
+expect none
+send 10/6
+expect none
+send 10/0
+expect frames ../0 ../7

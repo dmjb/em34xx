@@ -9,6 +9,9 @@
 #include "fake_station.hpp"
 
 #include "hw/display_controller.hpp"
+#include "hw/keyboard_interface.hpp"
+#include "hw/system_gate_array.hpp"
+#include "input/set3_keyboard.hpp"
 #include "machine/machine.hpp"
 #include "machine/twinax_port.hpp"
 #include "models/model.hpp"
@@ -157,6 +160,9 @@ public:
     // Let `ms` of station time pass with the line idle.
     virtual void idle(unsigned ms) = 0;
     virtual Screen screen() = 0;
+    // A key of the station's own keyboard, by its set-3 position code.
+    // False if the station has no keyboard model.
+    virtual bool key(uint8_t code, bool down) { (void)code; (void)down; return false; }
 };
 
 // The emulated 3487.
@@ -192,8 +198,9 @@ public:
 
 class Emulated3487 : public Station {
 public:
-    Emulated3487(std::string rom_dir, std::string nvram, std::string variant)
-        : rom_dir_(std::move(rom_dir)), nvram_src_(std::move(nvram)), variant_(std::move(variant)) {}
+    Emulated3487(std::string rom_dir, std::string nvram, std::string variant, std::string keyboard)
+        : rom_dir_(std::move(rom_dir)), nvram_src_(std::move(nvram)), variant_(std::move(variant)),
+          keyboard_(std::move(keyboard)) {}
     ~Emulated3487() override {
         machine_.reset();
         if (!nvram_copy_.empty()) fs::remove(nvram_copy_);
@@ -208,6 +215,7 @@ public:
         }
         TerminalOptions opt;
         opt.variant = variant_;
+        if (!keyboard_.empty()) opt.keyboard_type = keyboard_;
         if (!nvram_src_.empty()) {
             // Every vector starts from the same saved setup; the firmware may
             // write to its copy.
@@ -235,6 +243,8 @@ public:
         machine_->set_line_host(std::move(host));
         machine_->reset();
         display_ = dynamic_cast<DisplayController*>(machine_->find_device("display"));
+        if (auto* sys = dynamic_cast<SystemGateArray*>(machine_->find_device("system")))
+            keyboard_dev_ = &sys->keyboard_interface().keyboard();
 
         // A controller looks for an absent station every 500 ms.
         const uint64_t limit = 120'000'000'000ull;
@@ -287,6 +297,12 @@ public:
         return s;
     }
 
+    bool key(uint8_t code, bool down) override {
+        if (!keyboard_dev_) return false;
+        keyboard_dev_->key(code, down);
+        return true;
+    }
+
     std::optional<TwinaxMessage> first_;
 
 private:
@@ -295,7 +311,8 @@ private:
         machine_->run(4000, no_stop);
     }
 
-    std::string rom_dir_, nvram_src_, variant_, nvram_copy_;
+    std::string rom_dir_, nvram_src_, variant_, keyboard_, nvram_copy_;
+    Set3Keyboard* keyboard_dev_ = nullptr;
     std::unique_ptr<Machine> machine_;
     VectorHost* host_ = nullptr;
     DisplayController* display_ = nullptr;
@@ -383,6 +400,7 @@ private:
     }
 
     void record(const std::string& what, const std::optional<TwinaxMessage>& r) {
+        prev_ = last_;
         last_ = r;
         note(what + " -> " + (r ? hex(*r, true) : std::string("no response")));
     }
@@ -523,6 +541,24 @@ private:
             fail(s, "no answer within " + std::to_string(max_ms / 1000) + " s");
             return false;
         }
+        if (op == "key-wait") {   // key-wait [MS [XX]]: poll without acknowledge until byte 2 is XX (default: not 00)
+            const unsigned max_ms = w.size() > 1 ? unsigned(std::stoul(w[1])) : 200;
+            uint8_t want = 0;
+            const bool exact = w.size() > 2;
+            if (exact && !hex_byte(w[2], want)) return fatal("key-wait [MS [XX]]");
+            for (unsigned t = 0; t <= max_ms; t += 5) {
+                std::optional<TwinaxMessage> r = st_.transact(TwinaxMessage{TwinaxFrame{0x10, addr_}});
+                if (r && r->size() == 2 && (exact ? r->back().data == want : r->back().data != 0)) {
+                    record("key-wait (" + std::to_string(t) + " ms)", r);
+                    return true;
+                }
+                if (r) prev_ = last_, last_ = r;
+                st_.idle(5);
+            }
+            record("key-wait", std::nullopt);
+            fail(s, "no keystroke within " + std::to_string(max_ms) + " ms");
+            return false;
+        }
         if (op == "quiet") {   // no traffic at all
             if (w.size() != 2) return fatal("quiet MS");
             st_.idle(unsigned(std::stoul(w[1])));
@@ -550,6 +586,19 @@ private:
                  std::to_string(sc.rows) + "x" + std::to_string(sc.cols));
             return true;
         }
+        if (op == "key") {   // key down|up|tap CODE: a key of the station's keyboard (set-3 position)
+            uint8_t code = 0;
+            if (w.size() != 3 || !hex_byte(w[2], code)) return fatal("key down|up|tap CODE");
+            const bool tap = w[1] == "tap";
+            if (!tap && w[1] != "down" && w[1] != "up") return fatal("key down|up|tap CODE");
+            if (!st_.key(code, tap || w[1] == "down")) return fatal("this station has no keyboard model");
+            note("key " + w[1] + " " + w[2]);
+            if (tap) {
+                st_.idle(50);
+                st_.key(code, false);
+            }
+            return true;
+        }
         if (op == "expect") return expect(s);
         return fatal("unknown step '" + op + "'");
     }
@@ -570,6 +619,16 @@ private:
             }
             if (!match(w, 2, *last_, what == "frames", why))
                 fail(s, "response " + hex(*last_, true) + " does not match (" + why + ")");
+            return true;
+        }
+        if (what == "level") {   // expect level new|same: response level against the response before
+            if (w.size() != 3 || (w[2] != "new" && w[2] != "same")) return fatal("expect level new|same");
+            if (!last_ || !prev_ || last_->empty() || prev_->empty()) {
+                fail(s, "needs two responses");
+                return true;
+            }
+            const bool changed = ((last_->front().data ^ prev_->front().data) & 1) != 0;
+            if (changed != (w[2] == "new")) fail(s, std::string("level ") + (changed ? "changed" : "did not change"));
             return true;
         }
         if (what == "length") {   // expect length N: the last response has N frames
@@ -661,7 +720,7 @@ private:
     Station& st_;
     Outcome& out_;
     uint8_t addr_ = 0;
-    std::optional<TwinaxMessage> last_;
+    std::optional<TwinaxMessage> last_, prev_;
     unsigned busy_polls_ = 0;
     unsigned awaited_ms_ = 0;
     std::string fatal_;
@@ -676,13 +735,14 @@ bool has(const std::vector<std::string>& v, const std::string& s) {
 void usage() {
     std::fprintf(stderr,
                  "usage: em34xx_station_vectors [--station 3487|fake|both] [--rom-dir DIR] [--nvram FILE]\n"
-                 "                              [--variant ID] [--report FILE] [--verbose] VECTOR|DIR...\n");
+                 "                              [--variant ID] [--keyboard 122|enhanced] [--report FILE] [--verbose]\n"
+                 "                              VECTOR|DIR...\n");
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string which = "both", rom_dir = "roms", nvram, variant, report;
+    std::string which = "both", rom_dir = "roms", nvram, variant, keyboard, report;
     bool verbose = false;
     std::vector<std::string> inputs;
     for (int i = 1; i < argc; ++i) {
@@ -692,6 +752,7 @@ int main(int argc, char** argv) {
         else if (a == "--rom-dir") rom_dir = next();
         else if (a == "--nvram") nvram = next();
         else if (a == "--variant") variant = next();
+        else if (a == "--keyboard") keyboard = next();
         else if (a == "--report") report = next();
         else if (a == "--verbose" || a == "-v") verbose = true;
         else if (a == "--help" || a == "-h") return usage(), 0;
@@ -735,7 +796,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             std::unique_ptr<Station> st;
-            if (name == "3487") st = std::make_unique<Emulated3487>(rom_dir, nvram, variant);
+            if (name == "3487") st = std::make_unique<Emulated3487>(rom_dir, nvram, variant, keyboard);
             else st = std::make_unique<Fake>();
             Player(*st, o).play(row.v);
             if (!o.pass && name == "3487") ++failures;

@@ -1,0 +1,13 @@
+vector LINK-KEY-03
+title A held key repeats: the same code at a new level
+covers S-LINK-6 S-KBD-5
+level 54G0010
+skip fake
+start online 0
+wait 2000
+key down 1C
+key-wait 200
+key-wait 200 00
+key-wait 1000 11
+expect level new
+key up 1C

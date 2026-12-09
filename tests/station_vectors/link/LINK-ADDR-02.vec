@@ -1,0 +1,10 @@
+vector LINK-ADDR-02
+title A load addressed to another station is not executed
+covers S-LINK-1
+level 54G0010
+start online 0
+send 15/1 00/1 05/1 11/1 01/1 C1/7
+expect none
+settle
+read 1C
+expect resp 00 00 00 00 00 00

@@ -1,0 +1,18 @@
+vector LINK-KEY-01
+title A keystroke: byte 2 carries its code at a new level, repeated until acknowledged, then 00
+covers S-LINK-6
+level 54G0010
+skip fake
+start online 0
+wait 2000
+key down 1C                 # the A key: code 11 on the 122-key typewriter keyboard
+key-wait 200
+expect frames ../0 11/7
+expect level new
+poll noack
+expect frames ../0 11/7
+expect level same
+poll                        # acknowledges the response that carried it
+expect frames ../0 00/7
+expect level same
+key up 1C

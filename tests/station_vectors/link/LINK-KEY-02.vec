@@ -1,0 +1,13 @@
+vector LINK-KEY-02
+title A key not acknowledged is withdrawn within 200 ms, at a new level (link model)
+covers S-LINK-6
+level 54G0010
+skip fake
+start online 0
+wait 2000
+key down 1C
+key-wait 200
+expect frames ../0 11/7
+key-wait 200 00
+expect level new
+key up 1C

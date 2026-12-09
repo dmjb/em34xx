@@ -1,0 +1,11 @@
+vector LINK-PWR-03
+title Polls before Set Mode, with and without acknowledge or reset-LPE, all answer power-on status
+covers S-LINK-3
+level 54G0010
+start power 0
+poll noack
+expect frames 0E/1E/7
+poll rlpe
+expect frames 0E/1E/7
+poll noack rlpe
+expect frames 0E/1E/7

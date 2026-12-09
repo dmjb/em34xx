@@ -1,0 +1,21 @@
+vector LINK-PWR-02
+title Before Set Mode only Set Mode runs; a WCD does not reset the power-on exception
+covers S-LINK-3
+level 54G0010
+start power 0
+send 15 00 05 11 01 C1      # dropped
+expect none
+poll
+expect frames 0E/1E/7
+send 05 04                  # dropped as well
+poll
+expect frames 0E/1E/7
+send 13 00
+settle
+expect status 00/0E
+read 1C
+expect resp 00 00 00 00 00 00
+send 15 00 05
+settle
+read 08
+expect resp 00

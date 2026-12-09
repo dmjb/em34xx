@@ -5,7 +5,7 @@ Each vector was played against the emulated 3487 (the reference) and
 against FakeStation (tests/fake_station.*). Listed: every vector where
 FakeStation does not behave as the 3487.
 
-34 of 52 vectors differ.
+40 of 60 vectors differ.
 
 ## CMD-CLR-01
 
@@ -250,4 +250,45 @@ Write Data and Load Cursor past the end of the buffer (CMD-WDLC-08.vec; covers S
 - line 16: expected a response, got none
 - line 18: expected a response, got none
 - line 22: expected a response, got none
+
+## LINK-ADDR-01
+
+The station answers only at its own address (LINK-ADDR-01.vec; covers S-LINK-1)
+
+- line 7: expected no response, got 00/0 00/7
+- line 9: expected no response, got 00/0 00/7
+- line 11: expected no response, got 00/0 00/7
+
+## LINK-ADDR-02
+
+A load addressed to another station is not executed (LINK-ADDR-02.vec; covers S-LINK-1)
+
+- line 10: expected a response, got none
+
+## LINK-BUSY-01
+
+The station answers busy while it prepares a long read (link model) (LINK-BUSY-01.vec; covers S-LINK-5)
+
+- line 10: response has 0 frames
+
+## LINK-PWR-02
+
+Before Set Mode only Set Mode runs; a WCD does not reset the power-on exception (LINK-PWR-02.vec; covers S-LINK-3)
+
+- line 17: expected a response, got none
+- line 21: expected a response, got none
+
+## LINK-PWR-04
+
+A second Set Mode keeps the buffer and the counters (LINK-PWR-04.vec; covers S-LINK-3)
+
+- line 12: expected a response, got none
+- line 16: expected a response, got none
+
+## LINK-RESP-01
+
+A read answer: every frame but the last to the station address, the last with 7 (LINK-RESP-01.vec; covers S-LINK-2)
+
+- line 9: expected a response, got none
+- line 11: expected a response, got none
 

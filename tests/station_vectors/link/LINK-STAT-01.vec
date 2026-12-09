@@ -1,0 +1,9 @@
+vector LINK-STAT-01
+title Status bit 20 alternates from one poll response to the next (link model)
+covers S-LINK-4
+level 54G0010
+start online 0
+poll
+expect status 00/DE
+poll
+expect status 00/DE

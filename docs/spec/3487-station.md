@@ -161,7 +161,77 @@ settled facts. FakeStation's results go to the report.
 
 ## 1. Link
 
-(Section 1 is being written; see the vectors in `tests/station_vectors/link/`.)
+### 1.1 Addressing
+
+**S-LINK-1** The station answers only at the station address its setup
+gives it (0-6; §5); a message whose first frame carries another address is
+neither answered nor executed. In One-Display mode it has one address.
+*observed* LINK-ADDR-01, LINK-ADDR-02; *documented* for the address range:
+PAI 2.4, as cited in docs/twinax-bridge.md. The addresses of the other
+terminal modes are in §5.
+
+### 1.2 Frames
+
+**S-LINK-2** A station's response is one message. Every frame of it but the
+last carries the station's own address; the last carries 7.
+- Before the first Set Mode a poll is answered with one frame, the status,
+  with address 7.
+- After it, with two: the status with the station's address, then byte 2
+  with 7.
+- An Activate Read is answered with the data, one byte a frame.
+- Loads and Activate Write get no response.
+
+*observed* LINK-PWR-01, LINK-RESP-01, CMD-WD-01.
+
+### 1.3 Power-on and Set Mode
+
+**S-LINK-3** From power-on, and after a Reset (S-CMD-24):
+- the station answers every poll (with or without acknowledge or
+  reset-LPE) with status `0E`, the power-on exception, in one frame;
+- it drops every other message;
+- Write Control Data does not reset this exception;
+- Set Mode (S-CMD-19) ends this state, and the status is then `00`;
+- the buffer is all `00` and AC, RC and CR are 0;
+- a later Set Mode changes neither the buffer nor the counters.
+
+*observed* LINK-PWR-01 to LINK-PWR-04, CMD-RD-02; *documented* for the
+power-on exception: PAI 2.4.3, p.75, as cited in docs/twinax-bridge.md.
+
+### 1.4 The status byte
+
+**S-LINK-4** Status bit 20 has the opposite value in each poll response from
+the one before (link model). *observed* LINK-STAT-01. The other bits:
+- busy (S-LINK-5);
+- line parity error: not observed, see the open questions;
+- the exception (S-CMD-21);
+- the response level (S-LINK-6).
+
+**S-LINK-5** The station answers busy while it is preparing a long read. A
+controller must settle before an Activate. *observed* LINK-BUSY-01 (link
+model for the number of busy polls).
+
+### 1.5 Keystrokes and the response level
+
+**S-LINK-6** Byte 2 of a poll response carries the keyboard's scan codes
+(§4):
+- A new code is shown with the response level (status bit 0) changed.
+- Until a poll acknowledges a response that carried it (poll `30`), the
+  code is repeated at the same level. After the acknowledgement, byte 2 is
+  `00` at that level.
+- A code that is not acknowledged is withdrawn: byte 2 becomes `00` at a
+  new level, at the first poll some 60-120 ms after the code was first
+  shown (link model). A controller that polls without acknowledging
+  therefore loses keystrokes.
+- A held key repeats as the same code at a new level.
+
+*observed* LINK-KEY-01 to LINK-KEY-03; *documented* for the level and the
+acknowledgement: PAI p.39-43, as cited in docs/twinax-bridge.md.
+
+### 1.6 Line errors
+
+Line parity errors could not be produced from the controller side in this
+work (the reference's line interface carries no parity). What the 3487 does
+with one is an open question.
 
 ## 2. Device commands
 

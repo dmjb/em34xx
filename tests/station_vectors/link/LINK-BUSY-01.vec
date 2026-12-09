@@ -1,0 +1,10 @@
+vector LINK-BUSY-01
+title The station answers busy while it prepares a long read (link model)
+covers S-LINK-5
+level 54G0010
+start online 0
+send 18
+settle
+expect busy-polls 1 20
+send 00
+expect length 2000

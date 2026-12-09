@@ -1,0 +1,11 @@
+vector LINK-RESP-01
+title A read answer: every frame but the last to the station address, the last with 7
+covers S-LINK-2
+level 54G0010
+start online 0
+send 15 00 05 07 00 09 17 00 30
+settle
+read 1C
+expect frames 00/0 05/0 00/0 30/0 00/0 09/7
+read 0C
+expect frames C2/7
