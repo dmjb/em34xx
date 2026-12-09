@@ -5,7 +5,7 @@ Each vector was played against the emulated 3487 (the reference) and
 against FakeStation (tests/fake_station.*). Listed: every vector where
 FakeStation does not behave as the 3487.
 
-40 of 60 vectors differ.
+41 of 61 vectors differ.
 
 ## CMD-CLR-01
 
@@ -291,4 +291,10 @@ A read answer: every frame but the last to the station address, the last with 7 
 
 - line 9: expected a response, got none
 - line 11: expected a response, got none
+
+## LINK-TMO-01
+
+Polls up to 2.4 s apart keep the station on line (LINK-TMO-01.vec; covers S-LINK-7)
+
+- line 13: expected a response, got none
 

@@ -227,7 +227,21 @@ model for the number of busy polls).
 *observed* LINK-KEY-01 to LINK-KEY-03; *documented* for the level and the
 acknowledgement: PAI p.39-43, as cited in docs/twinax-bridge.md.
 
-### 1.6 Line errors
+### 1.6 Losing the controller
+
+**S-LINK-7** The station keeps its session while polls are at most 2.4 s
+apart. After 2.7 s without a poll it treats the controller as gone:
+- it clears the screen and the buffer;
+- it takes the system available symbol off the status line (S-DSP-8);
+- it stops answering for some seconds;
+- it then answers with power-on status, as after Reset (S-CMD-24), and
+  needs a new Set Mode.
+
+*observed* LINK-TMO-01, LINK-TMO-02. *documented* for the controller's
+side: a controller polls every station at least 40 times in 2 s with no
+gap over 270 ms (PAI p.38, as cited in docs/twinax-bridge.md).
+
+### 1.7 Line errors
 
 Line parity errors could not be produced from the controller side in this
 work (the reference's line interface carries no parity). What the 3487 does
@@ -427,7 +441,192 @@ Hypotheses from the scan:
 
 ## 3. Display
 
-(Not yet written.)
+What the screen shows is observed through em34xx's model of the display
+hardware: which cell holds which character code, attribute and colour, and
+whether the cursor is on (**display model**). How those are drawn (stroke,
+underline position, blink rate) is the model's and is not specified here.
+
+### 3.1 Buffer and screen
+
+**S-DSP-1** The screen follows the buffer within a refresh time: a change
+made by a load is on the screen within 500 ms of the load. *observed*: every
+screen expectation (§0.4).
+
+**S-DSP-2** Each buffer cell holds one byte. A byte `20`-`3F` is an
+**attribute**:
+- its own cell is shown blank;
+- it sets how every following cell is drawn, across row ends, up to the
+  next attribute;
+- cells before the first attribute of the buffer are drawn normal.
+
+*observed* DSP-ATTR-01, DSP-ATTR-04, DSP-ATTR-05. *hypothesis*: whether the
+look wraps from the last cell to the first.
+
+**S-DSP-3** The attribute bits, of the attribute `20 + bits`:
+
+| Bit | Effect |
+| --- | --- |
+| `01` | reverse image |
+| `02` | high intensity (monochrome) |
+| `04` | underline |
+| `08` | blink |
+| `10` | column separators |
+| `07` all three | non-display: the cells are not shown. With `10` (attribute `3F`) the column separators still are. |
+
+The bits combine. *observed* DSP-ATTR-01 to DSP-ATTR-03.
+
+**S-DSP-4** Byte `00` (null) is shown blank. So are `01`-`1F` and `FF`,
+except two:
+- `1C` (duplicate) is shown as an asterisk with an overline;
+- `1F` is shown as a solid block.
+
+*observed* DSP-NULL-01, DSP-SYM-01 (that `1C` and `1F` show something);
+their glyphs were observed by looking at the rendered screen.
+
+**S-DSP-5** Every code `40`-`FE` shows its character of EBCDIC code page 037.
+This was observed with the default setup (US English): every code was
+written and the rendered screen inspected, and DSP-CS-01 checks that the
+screen holds the code that was written. Code `41` is a no-break space and
+shows blank; `CA` (soft hyphen) shows as a hyphen. *observed* DSP-CS-01.
+*hypothesis*: other language setups select other code pages (§5).
+
+| Code | Character | | Code | Character |
+| --- | --- | --- | --- | --- |
+| `40` | U+0020 SPACE | | `A0` | U+00B5 MICRO SIGN |
+| `41` | U+00A0 NO-BREAK SPACE | | `A1` | U+007E TILDE |
+| `42` | U+00E2 LATIN SMALL LETTER A WITH CIRCUMFLEX | | `A2` | U+0073 LATIN SMALL LETTER S |
+| `43` | U+00E4 LATIN SMALL LETTER A WITH DIAERESIS | | `A3` | U+0074 LATIN SMALL LETTER T |
+| `44` | U+00E0 LATIN SMALL LETTER A WITH GRAVE | | `A4` | U+0075 LATIN SMALL LETTER U |
+| `45` | U+00E1 LATIN SMALL LETTER A WITH ACUTE | | `A5` | U+0076 LATIN SMALL LETTER V |
+| `46` | U+00E3 LATIN SMALL LETTER A WITH TILDE | | `A6` | U+0077 LATIN SMALL LETTER W |
+| `47` | U+00E5 LATIN SMALL LETTER A WITH RING ABOVE | | `A7` | U+0078 LATIN SMALL LETTER X |
+| `48` | U+00E7 LATIN SMALL LETTER C WITH CEDILLA | | `A8` | U+0079 LATIN SMALL LETTER Y |
+| `49` | U+00F1 LATIN SMALL LETTER N WITH TILDE | | `A9` | U+007A LATIN SMALL LETTER Z |
+| `4A` | U+00A2 CENT SIGN | | `AA` | U+00A1 INVERTED EXCLAMATION MARK |
+| `4B` | U+002E FULL STOP | | `AB` | U+00BF INVERTED QUESTION MARK |
+| `4C` | U+003C LESS-THAN SIGN | | `AC` | U+00D0 LATIN CAPITAL LETTER ETH |
+| `4D` | U+0028 LEFT PARENTHESIS | | `AD` | U+00DD LATIN CAPITAL LETTER Y WITH ACUTE |
+| `4E` | U+002B PLUS SIGN | | `AE` | U+00DE LATIN CAPITAL LETTER THORN |
+| `4F` | U+007C VERTICAL LINE | | `AF` | U+00AE REGISTERED SIGN |
+| `50` | U+0026 AMPERSAND | | `B0` | U+005E CIRCUMFLEX ACCENT |
+| `51` | U+00E9 LATIN SMALL LETTER E WITH ACUTE | | `B1` | U+00A3 POUND SIGN |
+| `52` | U+00EA LATIN SMALL LETTER E WITH CIRCUMFLEX | | `B2` | U+00A5 YEN SIGN |
+| `53` | U+00EB LATIN SMALL LETTER E WITH DIAERESIS | | `B3` | U+00B7 MIDDLE DOT |
+| `54` | U+00E8 LATIN SMALL LETTER E WITH GRAVE | | `B4` | U+00A9 COPYRIGHT SIGN |
+| `55` | U+00ED LATIN SMALL LETTER I WITH ACUTE | | `B5` | U+00A7 SECTION SIGN |
+| `56` | U+00EE LATIN SMALL LETTER I WITH CIRCUMFLEX | | `B6` | U+00B6 PILCROW SIGN |
+| `57` | U+00EF LATIN SMALL LETTER I WITH DIAERESIS | | `B7` | U+00BC VULGAR FRACTION ONE QUARTER |
+| `58` | U+00EC LATIN SMALL LETTER I WITH GRAVE | | `B8` | U+00BD VULGAR FRACTION ONE HALF |
+| `59` | U+00DF LATIN SMALL LETTER SHARP S | | `B9` | U+00BE VULGAR FRACTION THREE QUARTERS |
+| `5A` | U+0021 EXCLAMATION MARK | | `BA` | U+005B LEFT SQUARE BRACKET |
+| `5B` | U+0024 DOLLAR SIGN | | `BB` | U+005D RIGHT SQUARE BRACKET |
+| `5C` | U+002A ASTERISK | | `BC` | U+00AF MACRON |
+| `5D` | U+0029 RIGHT PARENTHESIS | | `BD` | U+00A8 DIAERESIS |
+| `5E` | U+003B SEMICOLON | | `BE` | U+00B4 ACUTE ACCENT |
+| `5F` | U+00AC NOT SIGN | | `BF` | U+00D7 MULTIPLICATION SIGN |
+| `60` | U+002D HYPHEN-MINUS | | `C0` | U+007B LEFT CURLY BRACKET |
+| `61` | U+002F SOLIDUS | | `C1` | U+0041 LATIN CAPITAL LETTER A |
+| `62` | U+00C2 LATIN CAPITAL LETTER A WITH CIRCUMFLEX | | `C2` | U+0042 LATIN CAPITAL LETTER B |
+| `63` | U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS | | `C3` | U+0043 LATIN CAPITAL LETTER C |
+| `64` | U+00C0 LATIN CAPITAL LETTER A WITH GRAVE | | `C4` | U+0044 LATIN CAPITAL LETTER D |
+| `65` | U+00C1 LATIN CAPITAL LETTER A WITH ACUTE | | `C5` | U+0045 LATIN CAPITAL LETTER E |
+| `66` | U+00C3 LATIN CAPITAL LETTER A WITH TILDE | | `C6` | U+0046 LATIN CAPITAL LETTER F |
+| `67` | U+00C5 LATIN CAPITAL LETTER A WITH RING ABOVE | | `C7` | U+0047 LATIN CAPITAL LETTER G |
+| `68` | U+00C7 LATIN CAPITAL LETTER C WITH CEDILLA | | `C8` | U+0048 LATIN CAPITAL LETTER H |
+| `69` | U+00D1 LATIN CAPITAL LETTER N WITH TILDE | | `C9` | U+0049 LATIN CAPITAL LETTER I |
+| `6A` | U+00A6 BROKEN BAR | | `CA` | U+00AD SOFT HYPHEN |
+| `6B` | U+002C COMMA | | `CB` | U+00F4 LATIN SMALL LETTER O WITH CIRCUMFLEX |
+| `6C` | U+0025 PERCENT SIGN | | `CC` | U+00F6 LATIN SMALL LETTER O WITH DIAERESIS |
+| `6D` | U+005F LOW LINE | | `CD` | U+00F2 LATIN SMALL LETTER O WITH GRAVE |
+| `6E` | U+003E GREATER-THAN SIGN | | `CE` | U+00F3 LATIN SMALL LETTER O WITH ACUTE |
+| `6F` | U+003F QUESTION MARK | | `CF` | U+00F5 LATIN SMALL LETTER O WITH TILDE |
+| `70` | U+00F8 LATIN SMALL LETTER O WITH STROKE | | `D0` | U+007D RIGHT CURLY BRACKET |
+| `71` | U+00C9 LATIN CAPITAL LETTER E WITH ACUTE | | `D1` | U+004A LATIN CAPITAL LETTER J |
+| `72` | U+00CA LATIN CAPITAL LETTER E WITH CIRCUMFLEX | | `D2` | U+004B LATIN CAPITAL LETTER K |
+| `73` | U+00CB LATIN CAPITAL LETTER E WITH DIAERESIS | | `D3` | U+004C LATIN CAPITAL LETTER L |
+| `74` | U+00C8 LATIN CAPITAL LETTER E WITH GRAVE | | `D4` | U+004D LATIN CAPITAL LETTER M |
+| `75` | U+00CD LATIN CAPITAL LETTER I WITH ACUTE | | `D5` | U+004E LATIN CAPITAL LETTER N |
+| `76` | U+00CE LATIN CAPITAL LETTER I WITH CIRCUMFLEX | | `D6` | U+004F LATIN CAPITAL LETTER O |
+| `77` | U+00CF LATIN CAPITAL LETTER I WITH DIAERESIS | | `D7` | U+0050 LATIN CAPITAL LETTER P |
+| `78` | U+00CC LATIN CAPITAL LETTER I WITH GRAVE | | `D8` | U+0051 LATIN CAPITAL LETTER Q |
+| `79` | U+0060 GRAVE ACCENT | | `D9` | U+0052 LATIN CAPITAL LETTER R |
+| `7A` | U+003A COLON | | `DA` | U+00B9 SUPERSCRIPT ONE |
+| `7B` | U+0023 NUMBER SIGN | | `DB` | U+00FB LATIN SMALL LETTER U WITH CIRCUMFLEX |
+| `7C` | U+0040 COMMERCIAL AT | | `DC` | U+00FC LATIN SMALL LETTER U WITH DIAERESIS |
+| `7D` | U+0027 APOSTROPHE | | `DD` | U+00F9 LATIN SMALL LETTER U WITH GRAVE |
+| `7E` | U+003D EQUALS SIGN | | `DE` | U+00FA LATIN SMALL LETTER U WITH ACUTE |
+| `7F` | U+0022 QUOTATION MARK | | `DF` | U+00FF LATIN SMALL LETTER Y WITH DIAERESIS |
+| `80` | U+00D8 LATIN CAPITAL LETTER O WITH STROKE | | `E0` | U+005C REVERSE SOLIDUS |
+| `81` | U+0061 LATIN SMALL LETTER A | | `E1` | U+00F7 DIVISION SIGN |
+| `82` | U+0062 LATIN SMALL LETTER B | | `E2` | U+0053 LATIN CAPITAL LETTER S |
+| `83` | U+0063 LATIN SMALL LETTER C | | `E3` | U+0054 LATIN CAPITAL LETTER T |
+| `84` | U+0064 LATIN SMALL LETTER D | | `E4` | U+0055 LATIN CAPITAL LETTER U |
+| `85` | U+0065 LATIN SMALL LETTER E | | `E5` | U+0056 LATIN CAPITAL LETTER V |
+| `86` | U+0066 LATIN SMALL LETTER F | | `E6` | U+0057 LATIN CAPITAL LETTER W |
+| `87` | U+0067 LATIN SMALL LETTER G | | `E7` | U+0058 LATIN CAPITAL LETTER X |
+| `88` | U+0068 LATIN SMALL LETTER H | | `E8` | U+0059 LATIN CAPITAL LETTER Y |
+| `89` | U+0069 LATIN SMALL LETTER I | | `E9` | U+005A LATIN CAPITAL LETTER Z |
+| `8A` | U+00AB LEFT-POINTING DOUBLE ANGLE QUOTATION MARK | | `EA` | U+00B2 SUPERSCRIPT TWO |
+| `8B` | U+00BB RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK | | `EB` | U+00D4 LATIN CAPITAL LETTER O WITH CIRCUMFLEX |
+| `8C` | U+00F0 LATIN SMALL LETTER ETH | | `EC` | U+00D6 LATIN CAPITAL LETTER O WITH DIAERESIS |
+| `8D` | U+00FD LATIN SMALL LETTER Y WITH ACUTE | | `ED` | U+00D2 LATIN CAPITAL LETTER O WITH GRAVE |
+| `8E` | U+00FE LATIN SMALL LETTER THORN | | `EE` | U+00D3 LATIN CAPITAL LETTER O WITH ACUTE |
+| `8F` | U+00B1 PLUS-MINUS SIGN | | `EF` | U+00D5 LATIN CAPITAL LETTER O WITH TILDE |
+| `90` | U+00B0 DEGREE SIGN | | `F0` | U+0030 DIGIT ZERO |
+| `91` | U+006A LATIN SMALL LETTER J | | `F1` | U+0031 DIGIT ONE |
+| `92` | U+006B LATIN SMALL LETTER K | | `F2` | U+0032 DIGIT TWO |
+| `93` | U+006C LATIN SMALL LETTER L | | `F3` | U+0033 DIGIT THREE |
+| `94` | U+006D LATIN SMALL LETTER M | | `F4` | U+0034 DIGIT FOUR |
+| `95` | U+006E LATIN SMALL LETTER N | | `F5` | U+0035 DIGIT FIVE |
+| `96` | U+006F LATIN SMALL LETTER O | | `F6` | U+0036 DIGIT SIX |
+| `97` | U+0070 LATIN SMALL LETTER P | | `F7` | U+0037 DIGIT SEVEN |
+| `98` | U+0071 LATIN SMALL LETTER Q | | `F8` | U+0038 DIGIT EIGHT |
+| `99` | U+0072 LATIN SMALL LETTER R | | `F9` | U+0039 DIGIT NINE |
+| `9A` | U+00AA FEMININE ORDINAL INDICATOR | | `FA` | U+00B3 SUPERSCRIPT THREE |
+| `9B` | U+00BA MASCULINE ORDINAL INDICATOR | | `FB` | U+00DB LATIN CAPITAL LETTER U WITH CIRCUMFLEX |
+| `9C` | U+00E6 LATIN SMALL LETTER AE | | `FC` | U+00DC LATIN CAPITAL LETTER U WITH DIAERESIS |
+| `9D` | U+00B8 CEDILLA | | `FD` | U+00D9 LATIN CAPITAL LETTER U WITH GRAVE |
+| `9E` | U+00C6 LATIN CAPITAL LETTER AE | | `FE` | U+00DA LATIN CAPITAL LETTER U WITH ACUTE |
+| `9F` | U+00A4 CURRENCY SIGN | |  | |
+
+### 3.2 Formats and the cursor
+
+**S-DSP-6** The screen shows 24 rows of 80 columns, or 27 rows of 132 after
+WCD byte 2 bit `08` (S-CMD-20). In each format the buffer has one row more
+than the screen shows; what that row is for is an open question. *observed*
+DSP-WIDE-01, CMD-WCD-01.
+
+**S-DSP-7** The cursor is shown at the cursor address (CR). WCD byte 1 bit
+`80` hides it. *observed* DSP-CUR-01, DSP-CUR-02. Its shape (block or
+underline, a setup option) and blinking (WCD byte 1 bit `20`) are not
+observable through the display model: open questions.
+
+### 3.3 The status line
+
+**S-DSP-8** Below the screen's rows, under a rule, the status line shows:
+
+| Column | Shows |
+| --- | --- |
+| 0 | a solid square while the controller is polling the station (system available) |
+| 3 | message waiting (indicator bit `80`) |
+| 8 | input inhibited: an X (indicator bit `02`) |
+| 41 | insert mode: a caret (indicator bit `08`) |
+| right end | the cursor position, `row/column`, both counted from 1. The `/` stands at the third column from the right on a 24x80 screen and at the fourth on 27x132, so that the largest column number fits after it; the row is right-aligned before it. |
+
+The cursor position is not shown while WCD hides the cursor. *observed*
+DSP-CUR-01, DSP-CUR-02, DSP-IND-01, DSP-SA-01, LINK-TMO-02.
+
+**S-DSP-9** The indicators command (`51 b`) sets the indicators: bit `80`
+message waiting, `08` insert, `02` input inhibited (S-DSP-8). *observed*
+DSP-IND-01; *documented* for the bits: PAI 2.4.16.1, as cited in
+docs/twinax-bridge.md. *hypothesis*: the other bits.
+
+### 3.4 Sound
+
+**S-DSP-10** WCD byte 1 bit `01` sounds the alarm; bit `02` switches the
+keyboard clicker off. *hypothesis*: the reference board model does not yet
+produce sound, so neither could be observed (open questions). The bit
+names are those em34xx's controller uses (`src/host/twinax/wsc/device_commands.hpp`).
 
 ## 4. Keyboard
 

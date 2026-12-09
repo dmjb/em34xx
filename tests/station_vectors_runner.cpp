@@ -50,6 +50,7 @@ struct Vector {
     std::string file, id, title;
     std::vector<std::string> covers;
     std::vector<std::string> skip;   // back ends this vector is not for
+    std::string variant;             // 3487 variant the vector needs ("" = the runner's)
     std::vector<Step> steps;
 };
 
@@ -91,6 +92,7 @@ bool load_vector(const std::string& path, Vector& v, std::string& error) {
         else if (w[0] == "covers") v.covers.assign(w.begin() + 1, w.end());
         else if (w[0] == "skip") v.skip.assign(w.begin() + 1, w.end());
         else if (w[0] == "level") continue;
+        else if (w[0] == "variant" && w.size() == 2) v.variant = w[1];
         else v.steps.push_back(Step{n, w});
     }
     if (v.id.empty()) {
@@ -112,13 +114,18 @@ bool hex_byte(const std::string& s, uint8_t& out) {
 // A byte pattern: XX, XX/MM (value under mask) or .. (anything).
 struct Pattern {
     uint8_t value = 0, mask = 0xFF;
-    bool match(uint8_t b) const { return (b & mask) == (value & mask); }
+    bool negate = false;
+    bool match(uint8_t b) const { return ((b & mask) == (value & mask)) != negate; }
 };
 
 bool parse_pattern(const std::string& s, Pattern& p) {
     if (s == "..") {
         p.mask = 0;
         return true;
+    }
+    if (s.size() > 1 && s[0] == '!') {
+        p.negate = true;
+        return parse_pattern(s.substr(1), p) && (p.negate = true);
     }
     const size_t slash = s.find('/');
     if (slash == std::string::npos) return hex_byte(s, p.value);
@@ -146,6 +153,8 @@ struct Screen {
     std::vector<uint8_t> chars;   // main window, row by row
     std::vector<uint8_t> attrs;   // hardware attribute byte of each cell (emulator only)
     std::vector<uint8_t> exts;    // extension byte (emulator only)
+    int cursor_shown = -1;        // 1 shown, 0 not, -1 unknown
+    std::vector<uint8_t> status;  // the status line's characters (emulator only)
 };
 
 class Station {
@@ -160,6 +169,13 @@ public:
     // Let `ms` of station time pass with the line idle.
     virtual void idle(unsigned ms) = 0;
     virtual Screen screen() = 0;
+    // Sound since the last call: alarm tone starts and speaker pulses/clicks.
+    struct Sound {
+        unsigned tones = 0, clicks = 0;
+    };
+    virtual Sound take_sound() { return {}; }
+    // Save the picture as a PPM (exploration only; not for expectations).
+    virtual bool screenshot(const std::string& path) { (void)path; return false; }
     // A key of the station's own keyboard, by its set-3 position code.
     // False if the station has no keyboard model.
     virtual bool key(uint8_t code, bool down) { (void)code; (void)down; return false; }
@@ -194,6 +210,14 @@ public:
     bool in_flight = false;
     bool done = false;
     std::optional<TwinaxMessage> response;
+};
+
+class SoundCounter : public AudioSink {
+public:
+    void tone(bool on, double) override { if (on) ++s.tones; }
+    void speaker(bool on) override { if (on) ++s.clicks; }
+    void click() override { ++s.clicks; }
+    Station::Sound s;
 };
 
 class Emulated3487 : public Station {
@@ -241,6 +265,7 @@ public:
         auto host = std::make_unique<VectorHost>();
         host_ = host.get();
         machine_->set_line_host(std::move(host));
+        machine_->set_audio_sink(&sound_);
         machine_->reset();
         display_ = dynamic_cast<DisplayController*>(machine_->find_device("display"));
         if (auto* sys = dynamic_cast<SystemGateArray*>(machine_->find_device("system")))
@@ -288,6 +313,8 @@ public:
         s.cols = g.cols;
         s.cursor_col = display_->peek8(0x17);
         s.cursor_row = display_->peek8(0x18);
+        s.cursor_shown = display_->cursor_on() ? 1 : 0;
+        for (int i = 0; g.status_rows && i < g.cols; ++i) s.status.push_back(machine_->bus().peek8(g.status_start + uint32_t(i) * 3));
         for (int i = 0; i < g.rows * g.cols; ++i) {
             const uint32_t a = g.main_start + uint32_t(i) * 3;
             s.chars.push_back(machine_->bus().peek8(a));
@@ -295,6 +322,24 @@ public:
             s.exts.push_back(machine_->bus().peek8(a + 2));
         }
         return s;
+    }
+
+    Sound take_sound() override {
+        const Sound t = sound_.s;
+        sound_.s = Sound{};
+        return t;
+    }
+
+    bool screenshot(const std::string& path) override {
+        Framebuffer fb;
+        machine_->render(fb);
+        std::ofstream o(path, std::ios::binary);
+        o << "P6\n" << fb.width << " " << fb.height << "\n255\n";
+        for (uint32_t px : fb.pixels) {
+            const char rgb[3] = {char(px >> 16), char(px >> 8), char(px)};
+            o.write(rgb, 3);
+        }
+        return bool(o);
     }
 
     bool key(uint8_t code, bool down) override {
@@ -313,6 +358,7 @@ private:
 
     std::string rom_dir_, nvram_src_, variant_, keyboard_, nvram_copy_;
     Set3Keyboard* keyboard_dev_ = nullptr;
+    SoundCounter sound_;
     std::unique_ptr<Machine> machine_;
     VectorHost* host_ = nullptr;
     DisplayController* display_ = nullptr;
@@ -350,6 +396,31 @@ private:
     std::unique_ptr<test::FakeStation> st_;
 };
 
+// The look of a drawn cell from its attribute and extension bytes, as the
+// 3486-family display controller draws them (src/hw/display_controller.cpp,
+// board layout in src/models/board_3486.hpp): attribute bit 01 reverse,
+// 02 high intensity (monochrome), 04 underline, 08 blink, 10 column
+// separators, 20 non-display; colour units take the guns from the extension
+// byte (08 red, 04 green, 02 blue).
+std::vector<std::string> cell_look(uint8_t attr, uint8_t ext, bool colour) {
+    std::vector<std::string> l;
+    if (attr & 0x20) {
+        l.push_back("hidden");
+        if (attr & 0x10) l.push_back("colsep");
+        return l;
+    }
+    if (attr & 0x01) l.push_back("reverse");
+    if (!colour && (attr & 0x02)) l.push_back("high");
+    if (attr & 0x04) l.push_back("underline");
+    if (attr & 0x08) l.push_back("blink");
+    if (attr & 0x10) l.push_back("colsep");
+    if (colour) {
+        static const char* const kGuns[8] = {"black", "blue", "green", "turquoise", "red", "pink", "yellow", "white"};
+        l.push_back(kGuns[((ext & 0x08) ? 4 : 0) | ((ext & 0x04) ? 2 : 0) | ((ext & 0x02) ? 1 : 0)]);
+    }
+    return l;
+}
+
 // ---------------------------------------------------------------------------
 // Playing a vector
 
@@ -362,7 +433,7 @@ struct Outcome {
 
 class Player {
 public:
-    Player(Station& st, Outcome& out) : st_(st), out_(out) {}
+    Player(Station& st, Outcome& out, bool colour) : st_(st), out_(out), colour_(colour) {}
 
     void play(const Vector& v) {
         for (const Step& s : v.steps) {
@@ -564,6 +635,11 @@ private:
             st_.idle(unsigned(std::stoul(w[1])));
             return true;
         }
+        if (op == "screenshot") {   // screenshot FILE.ppm: for exploration
+            if (w.size() != 2) return fatal("screenshot FILE");
+            if (!st_.screenshot(w[1])) note("no screenshot from this station");
+            return true;
+        }
         if (op == "show") {   // show ROW [ROWS]: log characters (and attributes) for exploration
             const Screen sc = st_.screen();
             const int r0 = w.size() > 1 ? std::stoi(w[1]) : 0, n = w.size() > 2 ? std::stoi(w[2]) : 1;
@@ -582,7 +658,11 @@ private:
                 }
                 note("row " + std::to_string(r) + ": " + t);
             }
-            note("cursor " + std::to_string(sc.cursor_row) + "," + std::to_string(sc.cursor_col) + " size " +
+            std::string st;
+            char sb[4];
+            for (uint8_t b : sc.status) std::snprintf(sb, sizeof sb, "%02X ", b), st += sb;
+            note("status line: " + st);
+            note("cursor " + std::to_string(sc.cursor_row) + "," + std::to_string(sc.cursor_col) + (sc.cursor_shown == 1 ? " shown" : " hidden") + " size " +
                  std::to_string(sc.rows) + "x" + std::to_string(sc.cols));
             return true;
         }
@@ -679,6 +759,56 @@ private:
             });
             return true;
         }
+        if (what == "sound") {   // expect sound alarm|click|none: sound since the last sound check
+            if (w.size() != 3) return fatal("expect sound alarm|click|none");
+            const Station::Sound snd = st_.take_sound();
+            const bool ok = w[2] == "alarm" ? snd.tones > 0 : w[2] == "click" ? snd.clicks > 0 : (snd.tones == 0 && snd.clicks == 0);
+            if (!ok) fail(s, "sound: " + std::to_string(snd.tones) + " alarm(s), " + std::to_string(snd.clicks) + " click(s)");
+            return true;
+        }
+        if (op_is_sound_reset(w)) return true;
+        if (what == "cursor-shown") {   // expect cursor-shown yes|no
+            if (w.size() != 3) return fatal("expect cursor-shown yes|no");
+            const int want = w[2] == "yes" ? 1 : 0;
+            screen_until(s, [&](const Screen& sc) {
+                return sc.cursor_shown == want ? std::string() : std::string("cursor ") + (sc.cursor_shown == 1 ? "shown" : sc.cursor_shown == 0 ? "not shown" : "unknown");
+            });
+            return true;
+        }
+        if (what == "statusline") {   // expect statusline COL P...: characters on the status line
+            if (w.size() < 4) return fatal("expect statusline COL PATTERN...");
+            const int c = std::stoi(w[2]);
+            screen_until(s, [&](const Screen& sc) -> std::string {
+                TwinaxMessage got;
+                for (size_t i = 3; i < w.size(); ++i) {
+                    const size_t idx = size_t(c) + i - 3;
+                    if (idx >= sc.status.size()) return "outside the status line";
+                    got.push_back(TwinaxFrame{sc.status[idx], 0});
+                }
+                std::string why2;
+                return match(w, 3, got, false, why2) ? std::string() : "status line " + hex(got, false) + " (" + why2 + ")";
+            });
+            return true;
+        }
+        if (what == "look") {   // expect look ROW COL WORD...: how the cell is drawn
+            if (w.size() < 5) return fatal("expect look ROW COL normal|reverse|high|underline|blink|colsep|hidden|COLOUR...");
+            const int r = std::stoi(w[2]), c = std::stoi(w[3]);
+            std::vector<std::string> want(w.begin() + 4, w.end());
+            if (want.size() == 1 && want[0] == "normal") want.clear();
+            std::sort(want.begin(), want.end());
+            screen_until(s, [&](const Screen& sc) -> std::string {
+                if (sc.attrs.empty()) return "this station does not draw cells";
+                const size_t i = size_t(r * sc.cols + c);
+                if (i >= sc.attrs.size()) return "cell outside the screen";
+                std::vector<std::string> got = cell_look(sc.attrs[i], sc.exts[i], colour_);
+                std::sort(got.begin(), got.end());
+                if (got == want) return std::string();
+                std::string t = "cell drawn";
+                for (const std::string& g : got) t += " " + g;
+                return got.empty() ? t + " normal" : t;
+            });
+            return true;
+        }
         if (what == "chars") {   // expect chars ROW COL P P P ...
             if (w.size() < 5) return fatal("expect chars ROW COL PATTERN...");
             const int r = std::stoi(w[2]), c = std::stoi(w[3]);
@@ -712,6 +842,13 @@ private:
         if (!why.empty()) fail(s, why);
     }
 
+    // "expect sound-reset": forget the sound so far.
+    bool op_is_sound_reset(const std::vector<std::string>& w) {
+        if (w[1] != "sound-reset") return false;
+        st_.take_sound();
+        return true;
+    }
+
     bool fatal(const std::string& what) {
         fatal_ = what;
         return false;
@@ -719,6 +856,7 @@ private:
 
     Station& st_;
     Outcome& out_;
+    bool colour_;
     uint8_t addr_ = 0;
     std::optional<TwinaxMessage> last_, prev_;
     unsigned busy_polls_ = 0;
@@ -796,9 +934,10 @@ int main(int argc, char** argv) {
                 continue;
             }
             std::unique_ptr<Station> st;
-            if (name == "3487") st = std::make_unique<Emulated3487>(rom_dir, nvram, variant, keyboard);
+            if (name == "3487") st = std::make_unique<Emulated3487>(rom_dir, nvram, row.v.variant.empty() ? variant : row.v.variant, keyboard);
             else st = std::make_unique<Fake>();
-            Player(*st, o).play(row.v);
+            const std::string var = row.v.variant.empty() ? variant : row.v.variant;
+            Player(*st, o, var.find("HC") != std::string::npos).play(row.v);
             if (!o.pass && name == "3487") ++failures;
             std::printf("%-5s %-4s %s\n", name.c_str(), o.pass ? "pass" : "FAIL", row.v.id.c_str());
             for (const std::string& why : o.failures) std::printf("        %s\n", why.c_str());

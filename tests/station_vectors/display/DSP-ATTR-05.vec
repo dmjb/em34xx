@@ -1,0 +1,11 @@
+vector DSP-ATTR-05
+title Before the first attribute, cells are drawn normal
+covers S-DSP-2
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 02 C1 C2
+settle
+expect chars 0 0 C1 C2
+expect look 0 0 normal
+expect look 0 1 normal

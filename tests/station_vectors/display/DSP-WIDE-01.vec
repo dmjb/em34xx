@@ -1,0 +1,15 @@
+vector DSP-WIDE-01
+title 27x132: 27 rows of 132 columns on the screen
+covers S-DSP-6
+level 54G0010
+skip fake
+start online 0
+send 05 40 08
+settle
+expect size 27 132
+send 15 0D EA 11 02 C1 C2      # row 26, columns 130-131
+settle
+expect chars 26 130 C1 C2
+send 15 00 84 11 01 C3          # row 1, column 0
+settle
+expect chars 1 0 C3

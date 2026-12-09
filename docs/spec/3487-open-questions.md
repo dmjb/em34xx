@@ -60,3 +60,28 @@ with more vectors or with the IBM documents.
   reset-LPE poll (`50`/`70`) is needed. The vectors cannot produce one.
 - The response level right after Set Mode depends on what the station has
   posted since; the vectors only compare levels.
+
+## Display
+
+- The buffer has one row more than the screen (2000 cells for 24x80, 3696
+  for 27x132). What is the extra row: the message line, or storage the
+  station never shows?
+- **Hardware.** The cursor's shape (block or underline) and blink, and the
+  blink rate of blinking fields: the display model does not show them.
+- Alarm (WCD bit `01`) and clicker (bit `02`): the reference board model
+  makes no sound yet (sound for this family is being added separately), so
+  the alarm's length and pitch and when the clicker clicks are not
+  observed.
+- The character set under other language setups (code pages other than
+  037), and the glyphs on a colour unit.
+- Colour: extended attributes, how a colour unit maps attributes to colours,
+  and device 3 (`6x`/`7x`) commands, which probably write a second plane.
+- Whether an attribute's look wraps from the last cell of the buffer to the
+  first.
+
+## Link (losing the controller)
+
+- **Hardware.** The time without polls after which the station drops the
+  controller lies between 2.4 and 2.7 s of emulated time. Real hardware
+  should confirm it, and whether any message (not only a poll) restarts the
+  timer.

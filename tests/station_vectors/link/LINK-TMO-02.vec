@@ -1,0 +1,21 @@
+vector LINK-TMO-02
+title After 2.7 s without a poll the station drops the controller and restarts its session
+covers S-LINK-7
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 01 C1
+settle
+wait 500
+quiet 2700
+poll
+expect none
+expect statusline 0 40           # no system available symbol
+await 60
+expect frames 0E/1E/7            # power-on status again
+send 13 00
+settle
+send 15 00 00
+settle
+read 08
+expect resp 00                   # the buffer was cleared

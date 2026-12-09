@@ -1,0 +1,11 @@
+vector DSP-CUR-01
+title The cursor is shown at the cursor address; the status line shows its row and column
+covers S-DSP-7 S-DSP-8
+level 54G0010
+skip fake
+start online 0
+send 17 00 F5                   # row 3 (0-based), column 5
+settle
+expect cursor 3 5
+expect cursor-shown yes
+expect statusline 76 F4 61 F6 40   # "4/6"

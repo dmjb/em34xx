@@ -1,0 +1,17 @@
+vector DSP-ATTR-02
+title Attribute bits combine
+covers S-DSP-3
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 0A 25 D1 23 D2 26 D3 2E D4 29 D5
+settle
+send 15 00 0A 11 04 2A D6 2C D7
+settle
+expect look 0 1 reverse underline
+expect look 0 3 reverse high
+expect look 0 5 high underline
+expect look 0 7 high underline blink
+expect look 0 9 reverse blink
+expect look 0 11 high blink
+expect look 0 13 underline blink

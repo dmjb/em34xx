@@ -1,0 +1,9 @@
+vector DSP-SYM-01
+title 1C (duplicate) and 1F show symbols
+covers S-DSP-4
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 04 20 1C 40 1F
+settle
+expect chars 0 1 !40 40 !40

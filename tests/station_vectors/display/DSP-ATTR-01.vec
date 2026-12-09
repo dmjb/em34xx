@@ -1,0 +1,17 @@
+vector DSP-ATTR-01
+title Attribute bytes: each shows as a blank cell and sets the look of the cells after it
+covers S-DSP-2 S-DSP-3
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 0A 20 C1 22 C2 24 C3 21 C4 28 C5
+settle
+send 15 00 0A 11 02 30 C6
+settle
+expect chars 0 0 40 C1 40 C2 40 C3 40 C4 40 C5 40 C6
+expect look 0 1 normal
+expect look 0 3 high
+expect look 0 5 underline
+expect look 0 7 reverse
+expect look 0 9 blink
+expect look 0 11 colsep

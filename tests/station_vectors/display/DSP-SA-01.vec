@@ -1,0 +1,8 @@
+vector DSP-SA-01
+title While the controller polls, column 0 of the status line shows the system available symbol
+covers S-DSP-8 S-LINK-7
+level 54G0010
+skip fake
+start online 0
+wait 500
+expect statusline 0 !40

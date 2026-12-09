@@ -1,0 +1,11 @@
+vector DSP-ATTR-03
+title Non-display: 27, 2F and 3F hide the cells after them; 3F keeps the column separators
+covers S-DSP-3
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 06 27 C7 2F C8 3F C9
+settle
+expect look 0 1 hidden
+expect look 0 3 hidden
+expect look 0 5 hidden colsep

@@ -1,0 +1,16 @@
+vector DSP-CUR-02
+title WCD bit 80 hides the cursor and its position on the status line
+covers S-DSP-7 S-DSP-8
+level 54G0010
+skip fake
+start online 0
+send 17 00 F5
+settle
+send 05 80
+settle
+expect cursor-shown no
+expect statusline 76 40 40 40 40
+send 05 00
+settle
+expect cursor-shown yes
+expect statusline 76 F4 61 F6 40

@@ -1,0 +1,22 @@
+vector DSP-IND-01
+title The indicators command lights symbols on the status line
+covers S-DSP-9
+level 54G0010
+skip fake
+start online 0
+send 51 00
+settle
+expect statusline 3 40
+expect statusline 8 40
+expect statusline 41 40
+send 51 80                      # message waiting
+settle
+expect statusline 3 !40
+send 51 02                      # input inhibited
+settle
+expect statusline 3 40
+expect statusline 8 !40
+send 51 08                      # insert
+settle
+expect statusline 8 40
+expect statusline 41 !40
