@@ -1,0 +1,18 @@
+vector KBD-ALT-01
+title Alt is not sent; Alt with a key sends the command prefix 6F and the key code
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+keys 100
+expect keys none
+key down 1C
+keys 100
+expect keys 6F 11
+key up 1C
+key up 19
+keys 200
+expect keys none

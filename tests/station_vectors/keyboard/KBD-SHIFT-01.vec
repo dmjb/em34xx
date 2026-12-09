@@ -1,0 +1,20 @@
+vector KBD-SHIFT-01
+title Shift is sent as make and break codes around the key
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 12
+keys 100
+expect keys 57
+key down 1C
+keys 100
+expect keys 11
+key up 1C
+keys 100
+expect keys none
+key up 12
+keys 200
+expect keys D7

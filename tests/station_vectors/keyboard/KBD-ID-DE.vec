@@ -1,0 +1,9 @@
+vector KBD-ID-DE
+title Keyboard ID with the de 122-key keyboard
+covers S-KBD-1
+level 54G0010
+keyboard-layout de
+skip fake
+start online 0
+read 2C
+expect resp 0A

@@ -1,0 +1,21 @@
+vector KBD-ALT-02
+title Alt with F1, Reset or 67 sends nothing to the controller
+covers S-KBD-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 07
+keys 300
+expect keys none
+key tap 11
+keys 300
+expect keys none
+key tap 67
+keys 300
+expect keys none
+key up 19
+keys 200
+expect keys none

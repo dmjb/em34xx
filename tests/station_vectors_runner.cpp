@@ -19,6 +19,7 @@
 #include "util/log.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -51,6 +52,7 @@ struct Vector {
     std::vector<std::string> covers;
     std::vector<std::string> skip;   // back ends this vector is not for
     std::string variant;             // 3487 variant the vector needs ("" = the runner's)
+    std::string layout;              // keyboard layout the vector needs ("" = us)
     std::vector<Step> steps;
 };
 
@@ -93,6 +95,7 @@ bool load_vector(const std::string& path, Vector& v, std::string& error) {
         else if (w[0] == "skip") v.skip.assign(w.begin() + 1, w.end());
         else if (w[0] == "level") continue;
         else if (w[0] == "variant" && w.size() == 2) v.variant = w[1];
+        else if (w[0] == "keyboard-layout" && w.size() == 2) v.layout = w[1];
         else v.steps.push_back(Step{n, w});
     }
     if (v.id.empty()) {
@@ -174,6 +177,15 @@ public:
         unsigned tones = 0, clicks = 0;
     };
     virtual Sound take_sound() { return {}; }
+    // How the station has set up its keyboard: the typematic byte, each
+    // key's mode (0 make only, 1 typematic, 2 make/break, 3 both) and the
+    // indicator LEDs. Empty if unknown.
+    struct KeyboardSetup {
+        bool known = false;
+        uint8_t typematic = 0, leds = 0, set = 0;
+        std::array<uint8_t, 256> modes{};
+    };
+    virtual KeyboardSetup keyboard_setup() { return {}; }
     // Save the picture as a PPM (exploration only; not for expectations).
     virtual bool screenshot(const std::string& path) { (void)path; return false; }
     // A key of the station's own keyboard, by its set-3 position code.
@@ -222,9 +234,9 @@ public:
 
 class Emulated3487 : public Station {
 public:
-    Emulated3487(std::string rom_dir, std::string nvram, std::string variant, std::string keyboard)
+    Emulated3487(std::string rom_dir, std::string nvram, std::string variant, std::string keyboard, std::string layout)
         : rom_dir_(std::move(rom_dir)), nvram_src_(std::move(nvram)), variant_(std::move(variant)),
-          keyboard_(std::move(keyboard)) {}
+          keyboard_(std::move(keyboard)), layout_(std::move(layout)) {}
     ~Emulated3487() override {
         machine_.reset();
         if (!nvram_copy_.empty()) fs::remove(nvram_copy_);
@@ -240,6 +252,7 @@ public:
         TerminalOptions opt;
         opt.variant = variant_;
         if (!keyboard_.empty()) opt.keyboard_type = keyboard_;
+        if (!layout_.empty()) opt.keyboard_layout = layout_;
         if (!nvram_src_.empty()) {
             // Every vector starts from the same saved setup; the firmware may
             // write to its copy.
@@ -324,6 +337,17 @@ public:
         return s;
     }
 
+    KeyboardSetup keyboard_setup() override {
+        KeyboardSetup k;
+        if (!keyboard_dev_) return k;
+        k.known = true;
+        k.typematic = keyboard_dev_->typematic();
+        k.leds = keyboard_dev_->leds();
+        k.set = keyboard_dev_->requested_set();
+        for (unsigned c = 0; c < 256; ++c) k.modes[c] = uint8_t(keyboard_dev_->key_mode(uint8_t(c)));
+        return k;
+    }
+
     Sound take_sound() override {
         const Sound t = sound_.s;
         sound_.s = Sound{};
@@ -356,7 +380,7 @@ private:
         machine_->run(4000, no_stop);
     }
 
-    std::string rom_dir_, nvram_src_, variant_, keyboard_, nvram_copy_;
+    std::string rom_dir_, nvram_src_, variant_, keyboard_, layout_, nvram_copy_;
     Set3Keyboard* keyboard_dev_ = nullptr;
     SoundCounter sound_;
     std::unique_ptr<Machine> machine_;
@@ -630,6 +654,29 @@ private:
             fail(s, "no keystroke within " + std::to_string(max_ms) + " ms");
             return false;
         }
+        if (op == "keys") {   // keys MS: poll with acknowledge for MS ms, collecting every new byte 2
+            if (w.size() != 2) return fatal("keys MS");
+            const unsigned ms = unsigned(std::stoul(w[1]));
+            keys_.clear();
+            std::string seen;
+            for (unsigned t = 0; t < ms; t += 10) {
+                std::optional<TwinaxMessage> r = st_.transact(TwinaxMessage{TwinaxFrame{0x30, addr_}});
+                if (r && r->size() == 2) {
+                    const bool level = r->front().data & 1;
+                    if (r->back().data != 0 && (!have_level_ || level != key_level_)) {
+                        keys_.push_back(r->back().data);
+                        char b[4];
+                        std::snprintf(b, sizeof b, "%02X ", r->back().data);
+                        seen += b;
+                    }
+                    key_level_ = level;
+                    have_level_ = true;
+                }
+                st_.idle(10);
+            }
+            note("keys: " + (seen.empty() ? std::string("none") : seen));
+            return true;
+        }
         if (op == "quiet") {   // no traffic at all
             if (w.size() != 2) return fatal("quiet MS");
             st_.idle(unsigned(std::stoul(w[1])));
@@ -638,6 +685,16 @@ private:
         if (op == "screenshot") {   // screenshot FILE.ppm: for exploration
             if (w.size() != 2) return fatal("screenshot FILE");
             if (!st_.screenshot(w[1])) note("no screenshot from this station");
+            return true;
+        }
+        if (op == "show" && w.size() == 2 && w[1] == "keyboard") {
+            const Station::KeyboardSetup k = st_.keyboard_setup();
+            if (!k.known) return note("keyboard: unknown"), true;
+            char b[64];
+            std::snprintf(b, sizeof b, "keyboard: typematic %02X, leds %02X, set %02X, modes", k.typematic, k.leds, k.set);
+            std::string t = b;
+            for (unsigned c = 1; c < 0x90; ++c) std::snprintf(b, sizeof b, " %02X:%u", c, k.modes[c]), t += b;
+            note(t);
             return true;
         }
         if (op == "show") {   // show ROW [ROWS]: log characters (and attributes) for exploration
@@ -699,6 +756,35 @@ private:
             }
             if (!match(w, 2, *last_, what == "frames", why))
                 fail(s, "response " + hex(*last_, true) + " does not match (" + why + ")");
+            return true;
+        }
+        if (what == "keyboard") {   // expect keyboard set|typematic XX | mode CODE N
+            const Station::KeyboardSetup k = st_.keyboard_setup();
+            if (!k.known) {
+                fail(s, "this station has no keyboard model");
+                return true;
+            }
+            uint8_t a = 0, b = 0;
+            if (w.size() == 4 && (w[2] == "set" || w[2] == "typematic") && hex_byte(w[3], a)) {
+                const uint8_t got = w[2] == "set" ? k.set : k.typematic;
+                if (got != a) fail(s, w[2] + " is " + hex(TwinaxMessage{TwinaxFrame{got, 0}}, false));
+                return true;
+            }
+            if (w.size() == 5 && w[2] == "mode" && hex_byte(w[3], a) && hex_byte(w[4], b)) {
+                if (k.modes[a] != b) fail(s, "key " + w[3] + " mode " + std::to_string(k.modes[a]));
+                return true;
+            }
+            return fatal("expect keyboard set|typematic XX | mode CODE N");
+        }
+        if (what == "keys") {   // expect keys P... | none: the codes the last `keys` collected
+            TwinaxMessage got;
+            for (uint8_t k : keys_) got.push_back(TwinaxFrame{k, 0});
+            std::string why2;
+            if (w.size() == 3 && w[2] == "none") {
+                if (!got.empty()) fail(s, "keys " + hex(got, false));
+                return true;
+            }
+            if (got.empty() || !match(w, 2, got, false, why2)) fail(s, "keys " + hex(got, false) + " (" + why2 + ")");
             return true;
         }
         if (what == "level") {   // expect level new|same: response level against the response before
@@ -860,6 +946,8 @@ private:
     uint8_t addr_ = 0;
     std::optional<TwinaxMessage> last_, prev_;
     unsigned busy_polls_ = 0;
+    std::vector<uint8_t> keys_;
+    bool have_level_ = false, key_level_ = false;
     unsigned awaited_ms_ = 0;
     std::string fatal_;
 };
@@ -934,7 +1022,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             std::unique_ptr<Station> st;
-            if (name == "3487") st = std::make_unique<Emulated3487>(rom_dir, nvram, row.v.variant.empty() ? variant : row.v.variant, keyboard);
+            if (name == "3487") st = std::make_unique<Emulated3487>(rom_dir, nvram, row.v.variant.empty() ? variant : row.v.variant, keyboard, row.v.layout);
             else st = std::make_unique<Fake>();
             const std::string var = row.v.variant.empty() ? variant : row.v.variant;
             Player(*st, o, var.find("HC") != std::string::npos).play(row.v);

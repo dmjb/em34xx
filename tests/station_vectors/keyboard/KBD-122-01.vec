@@ -1,0 +1,104 @@
+vector KBD-122-01
+title 122-key keyboard: cable codes of key positions 04-17
+covers S-KBD-2 S-KBD-3
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 04
+keys 150
+expect keys 66
+key up 04
+keys 300
+expect keys none
+key down 05
+keys 150
+expect keys 7C
+key up 05
+keys 300
+expect keys none
+key down 06
+keys 150
+expect keys 75
+key up 06
+keys 300
+expect keys none
+key down 07
+keys 150
+expect keys 6F 31
+key up 07
+keys 300
+expect keys none
+key down 0B
+keys 150
+expect keys 7D
+key up 0B
+keys 300
+expect keys none
+key down 0C
+keys 150
+expect keys 67
+key up 0C
+keys 300
+expect keys none
+key down 0D
+keys 150
+expect keys 20
+key up 0D
+keys 300
+expect keys none
+key down 0E
+keys 150
+expect keys 3E
+key up 0E
+keys 300
+expect keys none
+key down 0F
+keys 150
+expect keys 6F 32
+key up 0F
+keys 300
+expect keys none
+key down 11
+keys 150
+expect keys 7E
+key up 11
+keys 300
+expect keys none
+key down 12
+keys 150
+expect keys 57
+key up 12
+keys 300
+expect keys D7
+key down 13
+keys 150
+expect keys 0E
+key up 13
+keys 300
+expect keys none
+key down 14
+keys 150
+expect keys 54
+key up 14
+keys 300
+expect keys D4
+key down 15
+keys 150
+expect keys 21
+key up 15
+keys 300
+expect keys none
+key down 16
+keys 150
+expect keys 31
+key up 16
+keys 300
+expect keys none
+key down 17
+keys 150
+expect keys 6F 33
+key up 17
+keys 300
+expect keys none

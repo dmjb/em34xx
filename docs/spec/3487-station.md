@@ -100,6 +100,8 @@ Header lines:
 | `covers REQ...` | the requirements it tests |
 | `level 54G0010` | the firmware level it was observed on |
 | `skip STATION...` | stations it does not apply to (`3487`, `fake`) |
+| `variant V` | the 3487 model it needs (default: the runner's `--variant`) |
+| `keyboard-layout L` | the keyboard layout attached (default `us`; names as in docs/keyboard.md) |
 
 Controller steps:
 
@@ -114,6 +116,11 @@ Controller steps:
 | `wait MS` | let MS milliseconds pass, polling every 25 ms without acknowledging |
 | `quiet MS` | let MS milliseconds pass with the line silent |
 | `await [S]` | poll every 500 ms until the station answers (at most S seconds, default 120) |
+| `key down\|up\|tap CODE` | press, release, or press and release the keyboard key at scan code set 3 position `CODE` |
+| `key-wait [MS [XX]]` | poll without acknowledging until a response carries a key (or key code `XX`), at most MS ms (default 1000) |
+| `keys MS` | poll with acknowledge every 10 ms for MS ms, collecting each key code that arrives at a new level |
+| `show ROW [N]`, `show keyboard` | print rows or the keyboard's setup (with `-v`; no check) |
+| `screenshot FILE` | save the picture (exploration only; no check) |
 
 Expectations (each is checked when it is reached; a failure does not stop
 the vector):
@@ -130,9 +137,16 @@ the vector):
 | `expect cursor ROW COL` | the cursor is shown at that cell |
 | `expect size ROWS COLS` | the screen shows that format |
 | `expect chars ROW COL P...` | the characters shown from that cell on match |
+| `expect look ROW COL WORD...` | the cell is drawn so: `normal`, or any of `reverse high underline blink colsep hidden` and colour names |
+| `expect cursor-shown yes\|no` | whether the cursor is shown |
+| `expect statusline COL P...` | the status line's characters from that column on match |
+| `expect level new\|same` | the last response's key level differs from (or equals) the one before |
+| `expect keys P...\|none` | the codes the last `keys` step collected |
+| `expect keyboard set\|typematic XX`, `expect keyboard mode CODE N` | how the station has set up its keyboard (§4) |
+| `expect sound alarm\|click\|none`, `expect sound-reset` | sound since the last sound check |
 
 A pattern is `XX` (that byte), `XX/MM` (the byte under mask MM equals XX
-under MM) or `..` (any byte). Screen expectations hold if they are met
+under MM), `..` (any byte) or `!P` (anything that does not match P). Screen expectations hold if they are met
 within 500 ms of the step before them, the controller polling meanwhile:
 the screen follows the buffer within a refresh time (S-DSP-1).
 
@@ -630,7 +644,156 @@ names are those em34xx's controller uses (`src/host/twinax/wsc/device_commands.h
 
 ## 4. Keyboard
 
-(Not yet written.)
+The station reads its keyboard itself and sends the controller one code per
+event, in the second frame of a poll response (S-LINK-6). This section
+covers the 122-key typewriter keyboard, the one attached by default. Keys
+are named by their scan code set 3 position (as em34xx's keyboard model
+numbers them; docs/keyboard.md), since that is what an implementation is
+driven with; the legends on the keys are given where they are documented.
+
+### 4.1 Identification
+
+**S-KBD-1** Read Device ID to the keyboard (`2C`, S-CMD-23) answers with
+a byte saying which keyboard is attached:
+
+| Keyboard | Answer |
+| --- | --- |
+| 122-key, U.S. English | `02` |
+| 122-key, Data Entry U.S. English | `04` |
+| 122-key, every other layout tried (German, French, U.K., Japanese) | `0A` |
+
+*observed* KBD-ID-US, KBD-ID-US-DATAENTRY, KBD-ID-DE, KBD-ID-FR, KBD-ID-UK,
+KBD-ID-JP. *documented*: `02` typewriter, `0A` world trade typewriter, bit
+`80` for the Enhanced keyboard (PAI fig. 41, as cited in docs/keyboard.md);
+`04` is not among the documented values. With an Enhanced keyboard
+attached, the emulated station did not come on line, so that case is an
+open question.
+
+### 4.2 Key codes
+
+**S-KBD-2** Each key position sends the code below when pressed. Keys
+not in the table send nothing (§4.4). Holding a key repeats its code
+(S-LINK-6). *observed* KBD-122-01 to KBD-122-07, KBD-122-SH-*.
+*documented*: these are the codes of PAI fig. 105, as cited in
+docs/keyboard.md.
+
+| Key | Press | Release | | Key | Press | Release |
+| --- | --- | --- | --- | --- | --- | --- |
+| `04` | `66` | — | | `44` | `29` | — |
+| `05` | `7C` | — | | `45` | `3A` | — |
+| `06` | `75` | — | | `46` | `39` | — |
+| `07` | `6F 31` | — | | `47` | `6F 39` | — |
+| `08` | `6F 57 31` | — | | `48` | `6F 57 39` | — |
+| `0B` | `7D` | — | | `49` | `09` | — |
+| `0C` | `67` | — | | `4A` | `0A` | — |
+| `0D` | `20` | — | | `4B` | `19` | — |
+| `0E` | `3E` | — | | `4C` | `1A` | — |
+| `0F` | `6F 32` | — | | `4D` | `2A` | — |
+| `10` | `6F 57 32` | — | | `4E` | `3B` | — |
+| `11` | `7E` | — | | `4F` | `6F 3A` | — |
+| `12` | `57` | `D7` | | `50` | `6F 57 3A` | — |
+| `13` | `0E` | — | | `51` | `0C` | — |
+| `14` | `54` | `D4` | | `52` | `1B` | — |
+| `15` | `21` | — | | `53` | `1C` | — |
+| `16` | `31` | — | | `54` | `2B` | — |
+| `17` | `6F 33` | — | | `55` | `3C` | — |
+| `18` | `6F 57 33` | — | | `56` | `6F 3B` | — |
+| `1A` | `01` | — | | `57` | `6F 57 3B` | — |
+| `1B` | `12` | — | | `58` | `68` | — |
+| `1C` | `11` | — | | `59` | `56` | `D6` |
+| `1D` | `22` | — | | `5A` | `2D` | — |
+| `1E` | `32` | — | | `5B` | `2C` | — |
+| `1F` | `6F 34` | — | | `5C` | `2D` | — |
+| `20` | `6F 57 34` | — | | `5D` | `61` | — |
+| `21` | `03` | — | | `5E` | `6F 3C` | — |
+| `22` | `02` | — | | `5F` | `6F 57 3C` | — |
+| `23` | `13` | — | | `60` | `70` | — |
+| `24` | `23` | — | | `61` | `72` | — |
+| `25` | `34` | — | | `63` | `71` | — |
+| `26` | `33` | — | | `64` | `0C` | — |
+| `27` | `6F 35` | — | | `65` | `6C` | — |
+| `28` | `6F 57 35` | — | | `66` | `3D` | — |
+| `29` | `0F` | — | | `67` | `4B` | — |
+| `2A` | `04` | — | | `69` | `41` | — |
+| `2B` | `14` | — | | `6A` | `73` | — |
+| `2C` | `25` | — | | `6B` | `44` | — |
+| `2D` | `24` | — | | `6C` | `47` | — |
+| `2E` | `35` | — | | `6D` | `57 6C` | — |
+| `2F` | `6F 36` | — | | `6E` | `4C` | — |
+| `30` | `6F 57 36` | — | | `6F` | `62` | — |
+| `31` | `06` | — | | `70` | `40` | — |
+| `32` | `05` | — | | `71` | `4A` | — |
+| `33` | `16` | — | | `72` | `42` | — |
+| `34` | `15` | — | | `73` | `45` | — |
+| `35` | `26` | — | | `74` | `46` | — |
+| `36` | `36` | — | | `75` | `48` | — |
+| `37` | `6F 37` | — | | `76` | `1D` | — |
+| `38` | `6F 57 37` | — | | `77` | `1E` | — |
+| `3A` | `07` | — | | `79` | `4D` | — |
+| `3B` | `17` | — | | `7A` | `43` | — |
+| `3C` | `27` | — | | `7B` | `55` | — |
+| `3D` | `37` | — | | `7C` | `4E` | — |
+| `3E` | `38` | — | | `7D` | `49` | — |
+| `3F` | `6F 38` | — | | `7E` | `4F` | — |
+| `40` | `6F 57 38` | — | | `7F` | `50` | — |
+| `41` | `08` | — | | `83` | `78` | — |
+| `42` | `18` | — | | `84` | `50` | — |
+| `43` | `28` | — | |  | | |
+
+**S-KBD-3** Only Shift and Shift Lock send a code on release: the press
+code with bit `80` set. Every other key sends nothing when released. *observed*
+KBD-122-01 to KBD-122-07.
+
+**S-KBD-4** Shift states:
+- Shift (`12` left, `59` right) sends `57` / `56` on press and `D7` / `D6`
+  on release. Keys pressed meanwhile send their ordinary code; the
+  controller applies the shift. *observed* KBD-SHIFT-01.
+- Shift Lock (`14`) likewise sends `54` on press and `D4` on release; the
+  controller keeps the lock. *observed* KBD-SHIFT-02, KBD-122-01.
+- Alt (`19`, `39`) sends nothing itself. A key pressed with Alt sends `6F`
+  followed by its code. *observed* KBD-ALT-01.
+- The function keys send `6F` followed by `31`-`3C`. Those in the upper row
+  (F13-F24) send `6F 57 3x`: the station puts itself in upper shift for the
+  controller. The matching `D7` is not sent when the key is released; it
+  comes before a later key. Delete (`6D`) does the same, giving `57 6C`;
+  Insert (`65`) sends `6C` alone. *observed* KBD-122-SH-*, KBD-122-01 to
+  KBD-122-07.
+  *hypothesis*: when exactly the `D7` follows.
+
+### 4.3 How the station sets the keyboard up
+
+**S-KBD-5** At power-on the station puts the keyboard in scan code set 3
+and sets each key's behaviour:
+- typematic (repeats while held, no release code): 02 0D 0E 13 15 16 1A 1B 1C 1D 1E 21 22 23 24 25 26 29 2A 2B 2C 2D 2E 31 32 33 34 35 36 3A 3B 3C 3D 3E 41 42 43 44 45 46 49 4A 4B 4C 4D 4E 51 52 53 54 55 5B 5C 5D 60 61 63 64 65 66 68 69 6A 6B 6C 6D 6E 70 71 72 73 74 75 76 77 78 79 7A 7B 7D 7E 7F 80 81 82 84 85 86 87 88 89 8A 8E 8F;
+- make/break (a release code, no repeat): 0F 12 14 17 19 47 4F 59 67 6F 8B 8C 8D;
+- make only: every other position.
+
+It sets the typematic byte `2C`. *observed* KBD-MODES-01. *hypothesis*: by
+the keyboard's usual encoding, `2C` means a 500 ms delay and about 10
+repeats per second. Seen from the cable, S-KBD-3 follows from this: only
+make/break keys can report a release, and the station forwards that only
+for the shift keys.
+
+### 4.4 Keys the station keeps
+
+**S-KBD-6** These positions send nothing to the controller:
+`01` `02` `03` `09` `0A` `19` `39` `62` `68` `78` `80` `81` `82` `85` `86` `87` `88` `89` `8A` `8B` `8C` `8D` `8E` `8F`. Some have no key on the
+122-key keyboard. Among those that do:
+
+| Key | Use (observed on the screen) |
+| --- | --- |
+| `01` (Setup, documented) | opens the setup menu (§5) |
+| `03` (Print) | starts a local screen print; it is kept because local printing is set up in the baseline. *documented* that it is kept only then (3489 User's Guide, as cited in docs/keyboard.md) |
+| `09` (Record) | starts recording keystrokes; the status line says so |
+| `0A` (Play) | plays recorded keystrokes back |
+| `62` (Rule) | switches the ruler line on and off |
+| `19`, `39` (Alt) | modify other keys (S-KBD-4) |
+
+Alt with F1 (`07`) sends nothing either (KBD-ALT-02). Alt with
+Reset (`11`) and Alt with `67` are also kept (KBD-ALT-02); each makes the
+status line show a four-digit number (§5). *observed* KBD-122-01 to
+KBD-122-07 (that nothing is sent). What each key does is covered in §5
+and is observed by looking at the rendered screen only.
 
 ## 5. Local functions
 

@@ -1,0 +1,14 @@
+vector KBD-SHIFT-02
+title Shift Lock sends its make and break codes
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 14
+keys 200
+expect keys 54 D4
+key tap 1C
+keys 200
+expect keys 11

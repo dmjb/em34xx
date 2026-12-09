@@ -85,3 +85,20 @@ with more vectors or with the IBM documents.
   controller lies between 2.4 and 2.7 s of emulated time. Real hardware
   should confirm it, and whether any message (not only a poll) restarts the
   timer.
+
+## Keyboard
+
+- With an Enhanced keyboard attached, the emulated station never came on
+  line: the screen stayed dark. Is that the firmware (for example a power-on
+  check that this keyboard model fails) or the keyboard model? Until that
+  is settled, the Enhanced keyboard's ID and codes are not observed.
+- Keyboard ID `04` for the Data Entry U.S. layout is not among the values
+  the PAI documents (as cited in docs/keyboard.md).
+- When exactly the `D7` that ends an upper-row function key's shift is
+  sent (before the next key only, or also after a time).
+- The typematic setting `2C` and whether a setup option changes it.
+- A setting reported for an earlier model in docs/keyboard.md makes the
+  station send set 3 codes for the 122-key keyboard. Is there a setup
+  option for this on the 3487?
+- The four-digit numbers that Alt+Reset and Alt+`67` put on the status
+  line (§5).

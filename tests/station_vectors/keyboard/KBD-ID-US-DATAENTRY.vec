@@ -1,0 +1,9 @@
+vector KBD-ID-US-DATAENTRY
+title Keyboard ID with the us-dataentry 122-key keyboard
+covers S-KBD-1
+level 54G0010
+keyboard-layout us-dataentry
+skip fake
+start online 0
+read 2C
+expect resp 04

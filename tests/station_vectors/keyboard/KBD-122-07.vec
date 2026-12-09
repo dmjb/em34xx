@@ -1,0 +1,68 @@
+vector KBD-122-07
+title 122-key keyboard: cable codes of key positions 77-84
+covers S-KBD-2 S-KBD-3
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 77
+keys 150
+expect keys 1E
+key up 77
+keys 300
+expect keys none
+key down 79
+keys 150
+expect keys 4D
+key up 79
+keys 300
+expect keys none
+key down 7A
+keys 150
+expect keys 43
+key up 7A
+keys 300
+expect keys none
+key down 7B
+keys 150
+expect keys 55
+key up 7B
+keys 300
+expect keys none
+key down 7C
+keys 150
+expect keys 4E
+key up 7C
+keys 300
+expect keys none
+key down 7D
+keys 150
+expect keys 49
+key up 7D
+keys 300
+expect keys none
+key down 7E
+keys 150
+expect keys 4F
+key up 7E
+keys 300
+expect keys none
+key down 7F
+keys 150
+expect keys 50
+key up 7F
+keys 300
+expect keys none
+key down 83
+keys 150
+expect keys 78
+key up 83
+keys 300
+expect keys none
+key down 84
+keys 150
+expect keys 50
+key up 84
+keys 300
+expect keys none

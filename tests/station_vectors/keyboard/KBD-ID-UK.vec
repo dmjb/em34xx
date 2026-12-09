@@ -1,0 +1,9 @@
+vector KBD-ID-UK
+title Keyboard ID with the uk 122-key keyboard
+covers S-KBD-1
+level 54G0010
+keyboard-layout uk
+skip fake
+start online 0
+read 2C
+expect resp 0A

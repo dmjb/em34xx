@@ -1,0 +1,14 @@
+vector KBD-122-SH-08
+title 122-key keyboard: key position 08 sends a shift code before its own
+covers S-KBD-2 S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 08
+keys 150
+expect keys 6F 57 31
+key up 08
+keys 300
+expect keys none
