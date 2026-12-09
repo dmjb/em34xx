@@ -1,0 +1,11 @@
+vector ID-HC-01
+title The colour unit gives the same display and indicators IDs
+covers S-ID-4
+level 54G0010
+variant 3487-HC
+skip fake
+start online 0
+read 0C
+expect resp C2
+read 4C
+expect resp 80

@@ -5,7 +5,7 @@ Each vector was played against the emulated 3487 (the reference) and
 against FakeStation (tests/fake_station.*). Listed: every vector where
 FakeStation does not behave as the 3487.
 
-42 of 62 vectors differ.
+43 of 63 vectors differ.
 
 ## CMD-CLR-01
 
@@ -250,6 +250,12 @@ Write Data and Load Cursor past the end of the buffer (CMD-WDLC-08.vec; covers S
 - line 16: expected a response, got none
 - line 18: expected a response, got none
 - line 22: expected a response, got none
+
+## ID-MODEL-01
+
+Model ID and Read Info of the 3487-HG (ID-MODEL-01.vec; covers S-ID-1)
+
+- line 10: response 24/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/0 00/7 does not match (byte 1)
 
 ## KBD-ID-US
 

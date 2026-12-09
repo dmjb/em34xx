@@ -420,9 +420,9 @@ Activate Read:
 | `0C` (display) | `C2` | *observed* CMD-ID-01; *documented* PAI 3.5.2.1, as cited in docs/twinax-bridge.md |
 | `2C` (keyboard) | the keyboard ID: `02` with the 122-key typewriter keyboard | *observed* CMD-ID-02; other keyboards §4 |
 | `4C` (indicators) | `80` | *observed* CMD-ID-04 |
-| `8C` (model) | `24` on a monochrome unit | *observed* CMD-ID-03; colour §6 |
+| `8C` (model) | `24` on a monochrome unit, `50` on a colour unit (§6) | *observed* CMD-ID-03, ID-MODEL-02 |
 | `88` (model data) | 16 bytes: the model ID, `FF FF`, then 13 bytes `00` | *observed* CMD-ID-05 |
-| `0B 80` (Read Info) | the vital product data (§6) | |
+| `0B 80` (Read Info) | the vital product data (§6) | *observed* ID-VPD-01 |
 | `0B` other parameter | `08`, nothing armed | *observed* CMD-ID-06 |
 
 ### 2.9 Reset and polls
@@ -801,4 +801,48 @@ and is observed by looking at the rendered screen only.
 
 ## 6. Identification
 
-(Not yet written.)
+A controller learns what is attached from the answers below. An
+implementation that is to pass for a 3487 must give them exactly.
+
+**S-ID-1** Model ID. Read Device ID to the model (`8C`) answers with one
+byte, and the model data read (`88`) answers with 16 bytes: that byte,
+`FF FF`, and 13 bytes `00`.
+
+| Unit | Model ID |
+| --- | --- |
+| monochrome (3487 HG, the default variant) | `24` |
+| colour (3487 HC) | `50` |
+
+*observed* ID-MODEL-01, ID-MODEL-02, CMD-ID-03, CMD-ID-05. *hypothesis*:
+the paper-white and amber monochrome units answer as the HG does.
+
+**S-ID-2** Vital product data. `0B 80` followed by Activate Read answers
+with 64 bytes. Reading them as EBCDIC, from byte 0:
+
+| Bytes | Monochrome | Colour | Meaning |
+| --- | --- | --- | --- |
+| 0-3 | `F3 F4 F7 F7` | same | machine type, "3477" (see S-ID-3) |
+| 4-6 | `C6 C5 F0` | `C6 C3 F0` | model, "FE0" or "FC0" |
+| 7-22 | `00` | same | not used (*hypothesis*) |
+| 23-29 | `F0 F0 F0 F0 F0 F0 F0` | same | the serial number from setup (all zeros in the baseline setup; *hypothesis* that it is the serial) |
+| 30-31 | `00 00` | same | |
+| 32-34 | `F0 F0 11` | same | not known |
+| 35-41 | `F5 F4 C7 F0 F0 F1 F0` | same | the firmware level, "54G0010" |
+| 42-49 | `00` | same | |
+| 50-53 | `7A 1F 9F C4` | `FA 1F 9F C0` | not known; differ by model |
+| 54-63 | `00` | same | |
+
+The two units differ in bytes 5, 50, 53 only.
+*observed* ID-VPD-01 (monochrome), ID-VPD-02 (colour), both with the
+baseline setup. A different parameter is rejected (S-CMD-23, CMD-ID-06).
+
+**S-ID-3** The station gives its machine type as 3477, not 3487, in the
+vital product data. The model ID (S-ID-1) is the only answer that tells
+the 3487 apart. *observed* ID-VPD-01, ID-VPD-02. Whether a setup option
+changes this (for example a mode that makes the station pass for an
+earlier model) is an open question.
+
+**S-ID-4** The display (`0C` → `C2`) and indicators (`4C` → `80`)
+answers do not depend on the unit, and the keyboard answer depends on the
+keyboard (S-KBD-1). *observed* CMD-ID-01, CMD-ID-04 (monochrome), ID-HC-01
+(colour).

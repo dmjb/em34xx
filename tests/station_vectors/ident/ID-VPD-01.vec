@@ -1,0 +1,10 @@
+vector ID-VPD-01
+title Vital product data of the 3487-HG with the baseline setup
+covers S-ID-2 S-ID-3
+level 54G0010
+variant 3487-HG
+skip fake
+start online 0
+read 0B 80
+expect length 64
+expect resp F3 F4 F7 F7 C6 C5 F0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F0 F0 F0 F0 F0 F0 F0 00 00 F0 F0 11 F5 F4 C7 F0 F0 F1 F0 00 00 00 00 00 00 00 00 7A 1F 9F C4 00 00 00 00 00 00 00 00 00 00

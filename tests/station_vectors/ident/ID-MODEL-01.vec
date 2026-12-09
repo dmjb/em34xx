@@ -1,0 +1,10 @@
+vector ID-MODEL-01
+title Model ID and Read Info of the 3487-HG
+covers S-ID-1
+level 54G0010
+variant 3487-HG
+start online 0
+read 8C
+expect resp 24
+read 88
+expect resp 24 FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00

@@ -102,3 +102,13 @@ with more vectors or with the IBM documents.
   option for this on the 3487?
 - The four-digit numbers that Alt+Reset and Alt+`67` put on the status
   line (§5).
+
+## Identification
+
+- The vital product data names machine type 3477 (models FE0, FC0) on
+  both 3487 variants. Is that what a real 3487 sends, and does a setup
+  option change it?
+- VPD bytes 23-29: confirm that they are the serial number by setting a
+  different one. Bytes 32-34 and 50-53: what they hold, and why 50-53
+  differ between the monochrome and the colour unit.
+- Model IDs of the paper-white and amber units, and of the 3488.
