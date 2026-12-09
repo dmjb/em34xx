@@ -19,6 +19,14 @@ printf 'speed max\nrun #40000000\nkey rctrl\nrun #6000000\nscreenshot s.bmp\nqui
 em34xx-headless --model 3477 --rom-dir roms --rc boot.rc --batch
 ```
 
+Instead of guessing an instruction count, a script can wait for what the
+screen shows, and read it as text:
+
+```sh
+printf 'speed max\nwait "Offline Setup" #40000000\nscreen\nquit\n' |
+  em34xx-headless -S --model 3477 --rom-dir roms
+```
+
 `em34xx` (the SDL window) reads its console only from a terminal; give it
 `--rc FILE` or use GDB's `monitor` when stdin is not one. A `quit` in the
 rc file exits before the window opens.
@@ -70,7 +78,7 @@ wp 40000 8000 w do "print word[58020] cx di"
 run #300000000
 ```
 
-Actions cannot run the machine (`go`, `run`, `step`, ...); `stop` in an
+Actions cannot run the machine (`go`, `run`, `step`, `wait`, ...); `stop` in an
 action ends the run at that hit. A `go` with logging breakpoints only
 returns at another stop, so give such scripts a `run n` instead.
 Watchpoints see the CPU's accesses at the address it uses: a device that
@@ -121,12 +129,34 @@ trigger a watchpoint on the mirror.
 | `echo text` | Print text. |
 | `print expr ...` | Print expressions in hex, e.g. `print ax word[ss:sp+4] byte[2000:6fc]`. |
 | `source file` | Run another script. |
+| `screen [file]` | Show the screen as text (below), or write it to a file. |
+| `wait [not] "text" [count\|Ns\|Nms]` | Run until the text is on the screen, or with `not` until it is gone. The limit is an instruction count, as for `run`, or a time (`10s`, `500ms`); 30 seconds without one. Prints where the text was found and after how many instructions; running out shows the screen and fails the command, which stops a script. When the machine already runs (`bg`, a window), `wait` watches it instead of running it. A breakpoint stops the wait as it stops `run`. |
 | `screenshot file.bmp\|file.ppm [raw]` | Save the display, stretched to the tube's proportions (4:3 on the 3477) unless `raw`. |
 | `burnin [off\|slow\|fast\|hyper\|expose SECONDS\|reset]` | Screen burn-in of the monitor's own tube (docs/burn-in.md): set the speed, leave the current picture on the tube for that long, or fit a new tube. Off at start and never saved; it shows in `screenshot`. |
 | `quit [code]` | Exit. The default code is 1 if any assertion failed, otherwise 0. |
 
 A script stops at the first command error. With `--batch`, a failed script
 exits with code 2.
+
+### The screen as text
+
+`screen` and `wait` read the characters from the display hardware's cells,
+the codes it fetches to draw them, not from the picture or the firmware's
+own state. Rows are numbered from 1, the status row is `st`, and the
+cursor comes last (row,column from 1). A row's text has a character per
+cell, so `wait` matches within one row only, case and spaces exactly.
+
+- The 5250 family (3477, 3486, 3487) holds EBCDIC in its cells; it is read
+  in code page 37 whatever the terminal's language.
+- The 3270 family (3483, 3472) holds its display code
+  (`tn3270/display_code`), read with the base character set's table.
+- Field attributes, controls and non-display cells read as spaces, so a
+  password typed into a hidden field never shows. Blink, dimming,
+  colour and highlighting are left out.
+- A cell drawn from another character set (font 2 on the 5250 family, such
+  as the rule under Offline Setup's title; the APL/GE set on the 3270
+  family) or a code with no known character reads as U+FFFD.
+- With the video off the screen has no rows.
 
 ## From GDB
 

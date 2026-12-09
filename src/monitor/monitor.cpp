@@ -10,11 +10,13 @@
 #include "machine/emulator.hpp"
 #include "models/model.hpp"
 #include "monitor/expr.hpp"
+#include "monitor/screen_text.hpp"
 #include "util/log.hpp"
 #include "util/strings.hpp"
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -315,7 +317,8 @@ bool Monitor::run_action(const StopEvent& ev) {
         const std::string t = trim(c);
         const std::string verb = to_lower(split_words(t).empty() ? "" : split_words(t)[0]);
         if (verb == "go" || verb == "g" || verb == "c" || verb == "cont" || verb == "run" || verb == "bg" ||
-            verb == "step" || verb == "s" || verb == "trace" || verb == "t" || verb == "proceed" || verb == "p") {
+            verb == "step" || verb == "s" || verb == "trace" || verb == "t" || verb == "proceed" || verb == "p" ||
+            verb == "wait") {
             fail("'" + verb + "' cannot run inside a breakpoint action");
             continue;
         }
@@ -380,6 +383,8 @@ void Monitor::register_commands() {
     add("info", {"i"}, "", "model, ROMs and execution counters", [this](A a) { return cmd_info(a); });
     add("speed", {}, "[percent|max]", "show or set emulation speed", [this](A a) { return cmd_speed(a); });
     add("screenshot", {}, "file.bmp|file.ppm [raw]", "save the display (aspect-corrected unless raw)", [this](A a) { return cmd_screenshot(a); });
+    add("screen", {}, "[file]", "show the screen as text, or write it to a file", [this](A a) { return cmd_screen(a); });
+    add("wait", {}, "[not] \"text\" [count|Ns|Nms]", "run until text is on the screen (or gone); limit in instructions or time, default 30s", [this](A a) { return cmd_wait(a); });
     add("twinax", {}, "status|send f/a ...|recv|print addr file", "inspect or drive the Twinax line; print queues SCS for a printer station (wsc)", [this](A a) { return cmd_twinax(a); });
     add("connect", {}, "host[:port] [tls] [station n] [device name] [type t] [opt val]",
         "attach the TN5250 bridge: plug the controller in once the session is up", [this](A a) { return cmd_connect(a); });
@@ -1009,6 +1014,124 @@ bool Monitor::cmd_screenshot(const std::vector<std::string>& a) {
     if (!write_image(a[1], fb, err)) return fail(err);
     out(format("saved %dx%d screenshot to %s\n", fb.width, fb.height, a[1].c_str()));
     return true;
+}
+
+namespace {
+
+// The screen as `screen` prints it: row numbers from 1, the status row
+// marked "st", trailing blanks dropped, then the cursor.
+std::string screen_listing(const ScreenText& t) {
+    std::string s;
+    for (size_t r = 0; r < t.lines.size(); ++r) {
+        std::string line = t.lines[r];
+        line.erase(line.find_last_not_of(' ') + 1);
+        const bool status = int(r) >= t.main_rows;
+        s += status ? std::string("st") : format("%02zu", r + 1);
+        s += line.empty() ? "\n" : " " + line + "\n";
+    }
+    if (t.cursor_row >= 0) s += format("cursor %d,%d\n", t.cursor_row + 1, t.cursor_col + 1);
+    else s += "cursor off\n";
+    return s;
+}
+
+} // namespace
+
+bool Monitor::screen_now(ScreenText& t) {
+    ScreenCells cells;
+    if (!emu_.with_machine([&](Machine& m) { return m.screen_cells(cells); }))
+        return fail("this model's display cannot be read as text");
+    t = screen_text(cells);
+    return true;
+}
+
+bool Monitor::cmd_screen(const std::vector<std::string>& a) {
+    if (a.size() > 2) return fail("usage: screen [file]");
+    ScreenText t;
+    if (!screen_now(t)) return false;
+    const std::string s = t.lines.empty() ? std::string("video off\n") : screen_listing(t);
+    if (a.size() < 2) {
+        out(s);
+        return true;
+    }
+    std::ofstream f(a[1], std::ios::binary);
+    if (!(f << s)) return fail("cannot write " + a[1]);
+    out(format("saved the screen to %s\n", a[1].c_str()));
+    return true;
+}
+
+// wait [not] "text" [limit]: runs the machine (or, when it already runs in
+// the background, watches it) until the text is on the screen, or with
+// `not` until it is gone. The limit is an instruction count like `run`'s,
+// or a time with s or ms; without one, 30 seconds. Running out fails the
+// command, after showing the screen.
+bool Monitor::cmd_wait(const std::vector<std::string>& a) {
+    const char* usage = "usage: wait [not] \"text\" [count|Ns|Nms]";
+    size_t i = 1;
+    const bool absent = i < a.size() && to_lower(a[i]) == "not";
+    if (absent) ++i;
+    if (i >= a.size() || a.size() - i > 2) return fail(usage);
+    const std::string needle = a[i++];
+    if (needle.empty()) return fail("wait: the text is empty");
+    uint64_t max_instructions = 0;
+    std::chrono::milliseconds max_time{30000};
+    if (i < a.size()) {
+        const std::string lim = to_lower(a[i]);
+        uint64_t v = 0;
+        if (lim.size() > 2 && lim.compare(lim.size() - 2, 2, "ms") == 0 && parse_uint(lim.substr(0, lim.size() - 2), v, 10)) {
+            max_time = std::chrono::milliseconds(v);
+        } else if (lim.size() > 1 && lim.back() == 's' && parse_uint(lim.substr(0, lim.size() - 1), v, 10)) {
+            max_time = std::chrono::milliseconds(v * 1000);
+        } else {
+            int64_t n;
+            if (!parse_value(a[i], n)) return false;
+            if (n <= 0) return fail("count must be positive");
+            max_instructions = uint64_t(n);
+            max_time = std::chrono::milliseconds::max();
+        }
+    }
+    const bool background = emu_.running();
+    auto instructions = [&] { return emu_.with_machine([](Machine& m) { return m.cpu().instructions(); }); };
+    const uint64_t first = instructions();
+    const auto t0 = std::chrono::steady_clock::now();
+    // A slice of the run between looks at the screen: a few milliseconds
+    // of the terminal's time.
+    constexpr uint64_t kSlice = 50000;
+    SigintScope sig(emu_);
+    for (;;) {
+        ScreenText t;
+        if (!screen_now(t)) return false;
+        int row = 0, col = 0;
+        const bool found = screen_find(t, needle, row, col);
+        const uint64_t done = instructions() - first;
+        if (found != absent) {
+            if (absent) out(format("gone after %llu instructions\n", (unsigned long long)done));
+            else out(format("found at %d,%d after %llu instructions\n", row + 1, col + 1, (unsigned long long)done));
+            return true;
+        }
+        const bool out_of_time = max_time != std::chrono::milliseconds::max() &&
+                                 std::chrono::steady_clock::now() - t0 >= max_time;
+        if ((max_instructions && done >= max_instructions) || out_of_time) {
+            out(t.lines.empty() ? std::string("video off\n") : screen_listing(t));
+            return fail(format("wait: '%s' %s after %llu instructions", needle.c_str(),
+                               absent ? "still on the screen" : "not seen", (unsigned long long)done));
+        }
+        if (background) {
+            // The machine runs on its own: watch it.
+            if (!emu_.running()) return fail("wait: the machine stopped");
+            emu_.wait_display_change(emu_.display_generation(), 20);
+            continue;
+        }
+        uint64_t n = kSlice;
+        if (max_instructions) n = std::min(n, max_instructions - done);
+        waiting_ = true;
+        emu_.resume(n);
+        const StopEvent ev = emu_.wait_stopped();
+        waiting_ = false;
+        if (ev.reason == StopEvent::Reason::StepDone) continue;
+        if (run_action(ev)) continue;
+        print_stop(ev);
+        return fail("wait: the machine stopped");
+    }
 }
 
 bool Monitor::cmd_burnin(const std::vector<std::string>& a) {

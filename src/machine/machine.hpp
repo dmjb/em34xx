@@ -134,6 +134,9 @@ public:
         display_ = d;
         display_dirty_ = true;
     }
+    // The display's cells (DisplaySource::screen_cells); false without a
+    // display that can tell.
+    bool screen_cells(ScreenCells& out) const { return display_ && display_->screen_cells(out); }
     void set_keyboard(KeyboardSink* k) { keyboard_ = k; }
     // What the tube shows: in colour, or the display's brightness in the
     // colour of a phosphor (render_presented). Set when the machine is

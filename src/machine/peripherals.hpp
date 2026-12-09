@@ -53,12 +53,43 @@ struct Framebuffer {
     uint32_t* row(int y) { return pixels.data() + size_t(y) * size_t(width); }
 };
 
+// The characters a display shows, as its hardware fetches them: the code of
+// every cell, row by row, for the monitor's `screen` and `wait` (decoded in
+// monitor/screen_text). The code is the terminal's own, not text: what it
+// means is the caller's business.
+struct ScreenCells {
+    enum class Code {
+        Ebcdic,        // the 5250 family's cells hold EBCDIC
+        Display3270,   // a 3270 CUT terminal's display code (tn3270/display_code)
+    };
+    struct Cell {
+        uint8_t code = 0;
+        // The character set the glyph comes from: 0 the base set; any other
+        // (a second font, APL/GE) is not decoded.
+        uint8_t set = 0;
+        // Nothing is drawn for this cell whatever its code: a field
+        // attribute, a non-display cell or field.
+        bool blank = false;
+    };
+    Code code = Code::Ebcdic;
+    std::vector<std::vector<Cell>> rows;   // the main rows, then the status row(s)
+    int main_rows = 0;
+    int cursor_row = -1, cursor_col = -1;   // 0-based; -1 when no cursor is shown
+};
+
 // Implemented by a model's display hardware.
 class DisplaySource {
 public:
     virtual ~DisplaySource() = default;
     // Render the current screen into fb (resizing it if needed).
     virtual void render(Framebuffer& fb) = 0;
+    // The cells of the screen; false when the display cannot say. A
+    // display whose video is off shows no rows. Blinking, dimming and
+    // colour are left out: cells keep their code through them.
+    virtual bool screen_cells(ScreenCells& out) const {
+        (void)out;
+        return false;
+    }
     // A value that changes whenever the picture changes over time without
     // a memory or register write (character or cursor blink phase). Writes
     // are tracked separately (Bus::observe_writes), so a device that never

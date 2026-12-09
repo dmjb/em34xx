@@ -382,6 +382,31 @@ void DisplayController::render(Framebuffer& fb) {
     ram_ = nullptr;
 }
 
+bool DisplayController::screen_cells(ScreenCells& out) const {
+    out = ScreenCells();
+    out.code = ScreenCells::Code::Ebcdic;
+    if (!enabled()) return true;
+    const Geometry g = geometry();
+    const uint32_t stride = uint32_t(g.cols) * 3;
+    out.main_rows = g.rows;
+    for (int r = 0; r < g.rows + g.status_rows; ++r) {
+        const uint32_t base = r >= g.rows ? g.status_start + uint32_t(r - g.rows) * stride
+                                          : g.main_start + uint32_t(r) * stride;
+        std::vector<ScreenCells::Cell> row(size_t(g.cols));
+        for (int c = 0; c < g.cols; ++c) {
+            const uint32_t cell = base + uint32_t(c) * 3;
+            const CellLook l = decode_attr(mem(cell + 1), mem(cell + 2), colour_, layout_.cells);
+            row[size_t(c)] = ScreenCells::Cell{mem(cell), uint8_t(l.font2 ? 1 : 0), l.hidden};
+        }
+        out.rows.push_back(std::move(row));
+    }
+    if (cursor_on()) {
+        out.cursor_row = regs_[kRegCursorRow];
+        out.cursor_col = regs_[kRegCursorCol];
+    }
+    return true;
+}
+
 // Change tracking (DisplaySource::animation_phase): RAM and register writes
 // are observed on the bus (model_3477.cpp); only the blink phase changes the
 // picture on its own.

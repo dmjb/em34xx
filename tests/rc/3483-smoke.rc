@@ -19,6 +19,7 @@ run #30000000
 assert word[58006]==1c17&&word[5800a]==0812 "24x80 with 18-line cells"
 assert byte[800]==b2&&byte[802]==a4&&byte[804]==b3 "local status buffer starts 'SET'"
 assert byte[a00]==b2&&byte[a02]==a4&&byte[a04]==b3 "status row shows SETUP at once"
+wait "SETUP" #1
 assert (byte[2000:6fd]&20)==0 "screen saver off"
 assert byte[58403]&0x80 "alarm off, speaker bit on"
 # Ten minutes without a key (setup bytes 3C5 = 1, 3C6 = 0A; 664 ticks of

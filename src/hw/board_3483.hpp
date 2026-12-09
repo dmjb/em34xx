@@ -149,6 +149,9 @@ public:
     void render(Framebuffer& fb) override;
     void draw(Framebuffer& fb);   // the raster at one pixel per dot
     uint64_t animation_phase() const override { return board_.frame_count_ / 32; }
+    // Display-code cells; the APL/GE set is set 1. Field attributes and
+    // non-display fields are blank.
+    bool screen_cells(ScreenCells& out) const override;
 
     uint16_t reg(unsigned offset) const { return regs_[(offset & 0xFF) >> 1]; }
 

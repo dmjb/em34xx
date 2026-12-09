@@ -439,6 +439,7 @@ em34xx_library(em34xx_devtools
   src/devtools/probe_device.cpp
   src/monitor/expr.cpp
   src/monitor/monitor.cpp
+  src/monitor/screen_text.cpp
   src/gdb/gdb_stub.cpp
 )
 target_link_libraries(em34xx_devtools PUBLIC em34xx_runtime em34xx_telnet PRIVATE replxx::replxx)

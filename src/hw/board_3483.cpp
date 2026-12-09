@@ -490,6 +490,42 @@ void Board3483::Display::render(Framebuffer& fb) {
     fb.dot_pitch = 1280.0 / double(fb.width);
 }
 
+bool Board3483::Display::screen_cells(ScreenCells& out) const {
+    out = ScreenCells();
+    out.code = ScreenCells::Code::Display3270;
+    if (!board_.coax_ || !(board_.coax_->reg(0x10) & 1)) return true;   // video off, as draw()
+    const unsigned cols = columns(), nrows = rows();
+    out.main_rows = int(nrows);
+    FieldState f = initial_field();
+    unsigned idx;
+    for (unsigned r = 0; r <= nrows; ++r) {
+        const bool status = r == nrows;
+        const uint32_t start = status ? board_.layout_.status_row : row_address(r);
+        if (status) f = FieldState();
+        std::vector<ScreenCells::Cell> row(cols);
+        for (unsigned c = 0; c < cols; ++c) {
+            const uint8_t ch = board_.bus_.peek8(start + 2 * c), eab = board_.bus_.peek8(start + 2 * c + 1);
+            ScreenCells::Cell& cell = row[c];
+            cell.code = ch;
+            if ((ch & 0xC0) == 0xC0) {
+                cell_dots(ch, eab, f, 0, 1, idx, false);   // a field attribute: takes effect
+                cell.blank = true;
+                continue;
+            }
+            cell.blank = f.nondisplay;
+            const unsigned cs = (eab & 7) ? (eab & 7) : (f.eab & 7);
+            cell.set = cs == 1 ? 1 : 0;
+        }
+        out.rows.push_back(std::move(row));
+    }
+    const Cursor cur = cursor();
+    if (cur.visible) {
+        out.cursor_row = int(cur.row);
+        out.cursor_col = int(cur.column);
+    }
+    return true;
+}
+
 void Board3483::Display::draw(Framebuffer& fb) {
     // The layout's dots per cell, geometry from the mode registers; see
     // cell_dots().

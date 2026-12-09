@@ -25,6 +25,7 @@ class Emulator;
 class HostLink;
 class Machine;
 struct StopEvent;
+struct ScreenText;
 
 class Monitor {
 public:
@@ -89,6 +90,8 @@ private:
     bool parse_addr(const std::string& text, uint32_t& out);
     bool parse_value(const std::string& text, int64_t& out);
     std::string join_args(const std::vector<std::string>& a, size_t from) const;
+    // The screen as text now; fails when the display cannot tell.
+    bool screen_now(ScreenText& t);
 
     // Command implementations.
     bool cmd_help(const std::vector<std::string>& a);
@@ -120,6 +123,8 @@ private:
     bool cmd_eeprom(const std::vector<std::string>& a);
     bool cmd_speed(const std::vector<std::string>& a);
     bool cmd_screenshot(const std::vector<std::string>& a);
+    bool cmd_screen(const std::vector<std::string>& a);
+    bool cmd_wait(const std::vector<std::string>& a);
     bool cmd_burnin(const std::vector<std::string>& a);
     bool cmd_twinax(const std::vector<std::string>& a);
     bool cmd_connect(const std::vector<std::string>& a);

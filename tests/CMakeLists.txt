@@ -31,6 +31,7 @@ add_test(NAME unit COMMAND em34xx_unit_tests)
 add_executable(em34xx_app_tests
   unit_main.cpp
   test_monitor_expr.cpp
+  test_screen_text.cpp
   test_twinax.cpp
   test_util.cpp
   test_burn_in.cpp

@@ -20,6 +20,10 @@ run #22000000
 assert byte[20010]!=9b "no alarm: POST passed the display test"
 assert word[20130]==4200 "main window at C200"
 assert byte[c257]==d6&&byte[c25a]==86&&byte[c25d]==86 "row 0 shows 'Off(line Setup)' in EBCDIC"
+# The same, read as text from the display's cells (monitor `wait`): it is
+# already there, so one instruction is enough.
+wait "Offline Setup" #1
+wait "Test workstation" #1
 unmapped
 info
 quit

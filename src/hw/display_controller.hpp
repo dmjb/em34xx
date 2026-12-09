@@ -157,6 +157,8 @@ public:
     // --- DisplaySource -------------------------------------------------
     void render(Framebuffer& fb) override;
     uint64_t animation_phase() const override;   // change tracking: the blink phase
+    // EBCDIC cells; font 2 is set 1. Non-display cells are blank.
+    bool screen_cells(ScreenCells& out) const override;
 
     // --- state for tests and the monitor --------------------------------
     bool irq_pending() const { return irq_pending_; }
