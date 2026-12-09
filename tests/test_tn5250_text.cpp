@@ -375,3 +375,40 @@ TEST_CASE("text support on: the Query Reply claims single language Office Editor
     off.write(wsf({sf(0x70, {0x00})}));
     CHECK(off.take().data[51] == 0x00);
 }
+
+// Laid out as an OfficeVision/400 edit screen is (observed in a capture of
+// the host; the bytes here are made up): the text lines start with a normal
+// attribute in column 1 and carry bold and underline as inline attributes;
+// DEFINE PENDING OPERATIONS turns insert mode on; a short WRITE TEXT SCREEN
+// with no lines comes last, gives the home position at the start of the
+// text and unlocks the keyboard without F3 bit 1.
+Bytes editor_screen() {
+    Bytes line = cat({{0x20}, eb("One "), {0x24}, eb("word"), {0x20}, eb(" end.")});
+    line.resize(80, 0x00);
+    return wsf({text_format(),
+                write_text(0x10, {text_line(0x20, 1, cat({{0x20}, eb("DOC")})), text_line(0x00, 3, line)}, 0x20),
+                sf(0x33, {0x00, 0xA7, 0x00}),
+                sf(0x36, {0x00, 0x80, 0x20, 0x18, 0x00, 0x03, 0x00, 0x02})});
+}
+
+TEST_CASE("an editor screen: the unlock puts the cursor at the home position, insert mode is on") {
+    Host h(with_text());
+    h.write(editor_screen());
+    REQUIRE(h.out.empty());
+    CHECK(h.e.cursor_row() == 2);
+    CHECK(h.e.cursor_col() == 1);
+    CHECK_FALSE(h.e.indicators().keyboard_locked);
+    CHECK(h.e.indicators().insert_mode);
+    h.type("X");
+    // Inserted before "One", with the underline attribute pushed along.
+    CHECK(h.row(2) == " XOne  word  end.");
+    CHECK(h.e.cell(2, 6).ch == 0x24);
+}
+
+TEST_CASE("an editor screen: typing over an attribute is refused") {
+    Host h(with_text());
+    h.write(editor_screen());
+    h.e.key_function(Key::CursorLeft);   // column 1: the line's leading attribute
+    CHECK(h.e.key_data(eb("X")[0]) == KeyResult::Error);
+    CHECK(h.e.cell(2, 0).ch == 0x20);
+}

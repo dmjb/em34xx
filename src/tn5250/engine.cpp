@@ -1169,8 +1169,12 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
         case text::kTextScreenFormat: enter_wp_mode(a.format); break;
         case text::kScaleLine: wp_.scale = a.scale; break;
         case text::kPendingOperations:
+            // F1 bit 0 sets insert mode [observed: OfficeVision/400 sends it
+            // on when the editor opens, and back as PENDING DATA reported it].
             wp_.pending = a.pending;
             wp_.pending_defined = true;
+            insert_ = a.pending.insert_mode();
+            changed();
             break;
         case text::kWriteTextScreen: write_text_screen(a.write); break;
         case text::kReadTextScreen: read_text_screen(); break;
@@ -1223,7 +1227,14 @@ void Engine::write_text_screen(const text::WriteText& w) {
     // a line image starts in column 1 of its row, one byte per column, and
     // bytes past the last column are dropped; control characters in the
     // image take a column like any other byte.
-    if (w.lock_first()) lock_keyboard();
+    // F2 X'20' only inhibits input while the lines are written: insert
+    // mode, which DEFINE PENDING OPERATIONS sets, stays [observed: OS/400
+    // sends that definition between two WRITE TEXT SCREENs that both lock].
+    if (w.lock_first()) {
+        const bool insert = insert_;
+        lock_keyboard();
+        insert_ = insert;
+    }
     for (const text::TextLine& line : w.lines) {
         const int r = line.row - 1;
         if (line.null_first())
@@ -1246,12 +1257,17 @@ void Engine::write_text_screen(const text::WriteText& w) {
     if (w.alarm()) ++alarms_;
     if (w.message_off()) message_waiting_ = false;
     if (w.message_on()) message_waiting_ = true;
+    // Unlocking moves the cursor to the home position, as CC1's unlock moves
+    // it to the IC address in DP mode (FR 15-10) [observed: OfficeVision/400
+    // sets the home position at the start of the text and never sets F3
+    // bit 1, and the cursor it expects is the home position].
     if (w.unlock()) {
         if (error_ != ErrorState::None) {
             unlock_after_reset_ = true;
             unlock_after_reset_move_ = false;
         } else {
             locked_ = false;
+            set_cursor((wp_.home_row - 1) * cols_ + (wp_.home_col - 1));
         }
     }
     changed();
@@ -1321,13 +1337,22 @@ KeyResult Engine::wp_key_data(uint8_t c) {
     // pushing the rest of the row right); the line is marked modified, and
     // the cursor moves one column, stopping at the last. Word spill is not
     // done.
+    // A line image carries 5250 attribute bytes inline (one in column 1,
+    // others around underlined or bold words, more at the end of the row)
+    // [observed]; typing over one is error 0005 [hypothesis]. Insert mode
+    // pushes the rest of the line, attributes with it, right into the first
+    // null after the cursor, and is error 0012 when there is none
+    // [hypothesis].
     const int r = cursor_ / cols_;
     text::TextLine* line = wp_line(r);
     if (!line || line->text_protected() || line->input_inhibited()) return post_error(kErrProtected);
+    if (cells_[size_t(cursor_)].is_attribute()) return post_error(kErrProtected);
     const int row_end = (r + 1) * cols_;
     if (insert_) {
-        if (cells_[size_t(row_end - 1)].ch != kNull) return post_error(kErrInsertFull);
-        for (int a = row_end - 1; a > cursor_; --a) set_ch(a, cells_[size_t(a - 1)].ch);
+        int gap = cursor_;
+        while (gap < row_end && cells_[size_t(gap)].ch != kNull) ++gap;
+        if (gap >= row_end) return post_error(kErrInsertFull);
+        for (int a = gap; a > cursor_; --a) set_ch(a, cells_[size_t(a - 1)].ch);
     }
     set_ch(cursor_, c);
     line->f1 = uint8_t(line->f1 | 0x18);   // F1 bits 3 and 4: line and text body modified
