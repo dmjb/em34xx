@@ -1070,9 +1070,11 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
         text::SpecialCharacters special;
         text::FakeDpKeys fake_dp;
         text::TableUpdate table;
+        text::WriteText write;
     };
     std::vector<Action> actions;
     bool wp = wp_.active;
+    bool two_byte_lines = wp_.format.extended_attributes();
     text::FakeDpKeys fake_dp = wp_.fake_dp;
     WpTables tables = wp_tables_;   // later table commands see earlier ones' IDs
     const text::Screen screen{rows_, cols_};
@@ -1112,6 +1114,7 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
                 sense = text::parse_screen_format(p, ll, screen, a.format);
                 if (!sense) {
                     wp = true;
+                    two_byte_lines = a.format.extended_attributes();
                     if (a.format.clear_screen()) count_cells(size_t(size()));
                 }
                 break;
@@ -1135,9 +1138,15 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
                 if (!sense) text::apply_table(set, a.table);
                 break;
             }
+            case text::kReadTextScreen:
+                sense = text::parse_read_text_screen(p, ll);
+                if (!sense) count_reply();
+                break;
+            case text::kWriteTextScreen:
+                sense = text::parse_write_text_screen(p, ll, screen, two_byte_lines, a.write);
+                if (!sense) count_cells(a.write.lines.size() * size_t(cols_));
+                break;
             default:
-                // READ TEXT SCREEN and WRITE TEXT SCREEN: not yet.
-                TN_LOG("tn5250", Info, "text structured field type %02X not implemented", type);
                 sense = kSenseSfClassType;
                 break;
             }
@@ -1159,7 +1168,12 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
         case 0x70: break;
         case text::kTextScreenFormat: enter_wp_mode(a.format); break;
         case text::kScaleLine: wp_.scale = a.scale; break;
-        case text::kPendingOperations: wp_.pending = a.pending; break;
+        case text::kPendingOperations:
+            wp_.pending = a.pending;
+            wp_.pending_defined = true;
+            break;
+        case text::kWriteTextScreen: write_text_screen(a.write); break;
+        case text::kReadTextScreen: read_text_screen(); break;
         case text::kSpecialCharacters: wp_.special = a.special; break;
         case text::kFakeDpCommandKeys: wp_.fake_dp = a.fake_dp; break;
         default: break;
@@ -1179,6 +1193,7 @@ void Engine::enter_wp_mode(const text::ScreenFormat& f) {
     wp_ = WpState{};
     wp_.active = true;
     wp_.format = f;
+    wp_.lines.assign(size_t(rows_), text::TextLine{});
     fields_.clear();
     read_cmd_ = 0;
     active_field_ = -1;
@@ -1193,6 +1208,132 @@ void Engine::enter_wp_mode(const text::ScreenFormat& f) {
         }
     }
     changed();
+}
+
+text::TextLine* Engine::wp_line(int row) {
+    if (!wp_.active || row < 0 || size_t(row) >= wp_.lines.size() || wp_.lines[size_t(row)].row == 0) return nullptr;
+    return &wp_.lines[size_t(row)];
+}
+
+void Engine::write_text_screen(const text::WriteText& w) {
+    // WRITE TEXT SCREEN (FR 15-147 to 15-150). The host formats everything;
+    // the controller passes the lines on unchanged.
+    //
+    // Not in FR, so taken here [hypothesis], to be checked against a host:
+    // a line image starts in column 1 of its row, one byte per column, and
+    // bytes past the last column are dropped; control characters in the
+    // image take a column like any other byte.
+    if (w.lock_first()) lock_keyboard();
+    for (const text::TextLine& line : w.lines) {
+        const int r = line.row - 1;
+        if (line.null_first())
+            for (int c = 0; c < cols_; ++c) {
+                set_ch(r * cols_ + c, kNull);
+                set_ext(r * cols_ + c, 0, 0);
+                cells_[size_t(r * cols_ + c)].ext_text = 0;
+            }
+        for (size_t k = 0; k < line.image.size() && int(k) < cols_; ++k) set_ch(r * cols_ + int(k), line.image[k]);
+        text::TextLine meta = line;
+        meta.image.clear();
+        wp_.lines[size_t(r)] = std::move(meta);
+    }
+    wp_.home_row = w.home_row;
+    wp_.home_col = w.home_col;
+    // F3: what the display does once the lines are written (Table 15-59).
+    if (w.cursor_home()) set_cursor((w.home_row - 1) * cols_ + (w.home_col - 1));
+    if (w.blink_off()) blink_ = false;
+    if (w.blink_on()) blink_ = true;
+    if (w.alarm()) ++alarms_;
+    if (w.message_off()) message_waiting_ = false;
+    if (w.message_on()) message_waiting_ = true;
+    if (w.unlock()) {
+        if (error_ != ErrorState::None) {
+            unlock_after_reset_ = true;
+            unlock_after_reset_move_ = false;
+        } else {
+            locked_ = false;
+        }
+    }
+    changed();
+}
+
+void Engine::read_text_screen() {
+    // READ TEXT SCREEN stays pending until an AID key (FR 15-142). An AID
+    // held from before is answered at once, as for READ MDT (FR 16.2.1).
+    // Continuous insert, where the 5494 makes the AID itself, is not done.
+    if (pending_aid_) {
+        send(kOpPutGet, 0, text_read_reply(pending_aid_, pending_aid_cursor_));
+        pending_aid_ = 0;
+        read_cmd_ = 0;
+    } else {
+        read_cmd_ = text::kReadTextScreen;
+    }
+}
+
+std::vector<uint8_t> Engine::text_read_reply(uint8_t aid, int cur) const {
+    // Tables 15-54, 15-55 and 15-62. Which lines are sent is not in FR
+    // beyond "modified line data": those with F1 bit 3 (modified by the
+    // operator) [hypothesis]. A line's image is its row up to the last
+    // non-null position [hypothesis].
+    std::vector<uint8_t> out{uint8_t(cur / cols_ + 1), uint8_t(cur % cols_ + 1), aid};
+    std::vector<uint8_t> sf{0x00, 0x00, 0xD9, text::kReadTextScreen, 0x00,
+                            uint8_t(0xC0 | (wp_.pending_defined ? 0x10 : 0x00)), 0x00, 0x00};
+    put16(sf, wp_.home_row);
+    put16(sf, wp_.home_col);
+    const bool two = wp_.format.extended_attributes();
+    for (const text::TextLine& l : wp_.lines) {
+        if (l.row == 0 || !l.modified()) continue;
+        const int r = l.row - 1;
+        int last = cols_ - 1;
+        while (last >= 0 && cells_[size_t(r * cols_ + last)].ch == kNull) --last;
+        std::vector<uint8_t> body{l.f1, l.f2};
+        put16(body, l.row);
+        body.push_back(l.f3);
+        put16(body, l.page);
+        body.insert(body.end(), {l.line_id[0], l.line_id[1], l.line_id[2], l.left_margin_offset, l.indent_offset,
+                                 l.scale_line_id});
+        for (int c = 0; c <= last; ++c) body.push_back(cells_[size_t(r * cols_ + c)].ch);
+        const size_t len = body.size() + (two ? 2 : 1);
+        if (two) put16(sf, unsigned(len));
+        else sf.push_back(uint8_t(len));
+        sf.insert(sf.end(), body.begin(), body.end());
+    }
+    sf[0] = uint8_t(sf.size() >> 8);
+    sf[1] = uint8_t(sf.size());
+    out.insert(out.end(), sf.begin(), sf.end());
+    if (wp_.pending_defined) {
+        // PENDING DATA (Table 15-62): insert and locate mode, nothing in
+        // progress, the AID that started a general prompt (none).
+        const uint8_t f1 = uint8_t((insert_ ? 0x80 : 0x00) | (wp_.pending.locate_mode() ? 0x40 : 0x00));
+        out.insert(out.end(), {0x00, 0x10, 0xD9, text::kPendingData, 0x00, f1, 0x00,
+                               wp_.pending.displaced[0], wp_.pending.displaced[1], wp_.pending.displaced[2]});
+        put16(out, wp_.pending.start_row);
+        put16(out, wp_.pending.start_col);
+        out.insert(out.end(), {0x00, 0x00});
+    }
+    return out;
+}
+
+KeyResult Engine::wp_key_data(uint8_t c) {
+    // Typing in a WP screen [hypothesis: FR describes none of the 5494's
+    // text editing]. A character goes on a line the host wrote and did not
+    // protect, at the cursor, replacing what is there (or, in insert mode,
+    // pushing the rest of the row right); the line is marked modified, and
+    // the cursor moves one column, stopping at the last. Word spill is not
+    // done.
+    const int r = cursor_ / cols_;
+    text::TextLine* line = wp_line(r);
+    if (!line || line->text_protected() || line->input_inhibited()) return post_error(kErrProtected);
+    const int row_end = (r + 1) * cols_;
+    if (insert_) {
+        if (cells_[size_t(row_end - 1)].ch != kNull) return post_error(kErrInsertFull);
+        for (int a = row_end - 1; a > cursor_; --a) set_ch(a, cells_[size_t(a - 1)].ch);
+    }
+    set_ch(cursor_, c);
+    line->f1 = uint8_t(line->f1 | 0x18);   // F1 bits 3 and 4: line and text body modified
+    if (cursor_ + 1 < row_end) set_cursor(cursor_ + 1);
+    changed();
+    return KeyResult::Accepted;
 }
 
 std::vector<uint8_t> Engine::query_reply() const {
@@ -1224,7 +1365,11 @@ std::vector<uint8_t> Engine::query_reply() const {
     // no extended attributes, enhanced interface, DBCS or graphics.
     r.push_back(0x3B);
     r.push_back(uint8_t(0x10 | (opt_.wide ? 0x20 : 0) | (opt_.color ? 0x01 : 0)));
-    r.insert(r.end(), {0x00, 0x00, 0x01});      // bytes 2, 3, 4
+    // Byte 2 bits 2-4 B'001': single language Office Editor/Text support,
+    // when text support is on (FR 15-135). Text symbols (bit 0) are not
+    // claimed: the controller does not paint them yet.
+    r.push_back(opt_.text_support ? 0x08 : 0x00);
+    r.insert(r.end(), {0x00, 0x01});            // bytes 3, 4
     r.insert(r.end(), 17, 0x00);
     return r;
 }
@@ -1435,6 +1580,19 @@ std::vector<uint8_t> Engine::save_image() const {
             v.insert(v.end(), {l.flags, l.id, uint8_t(l.marks.size())});
             for (const auto& m : l.marks) v.insert(v.end(), {m.column, m.symbol});
         }
+        v.push_back(wp_.pending_defined);
+        put16(v, wp_.home_row);
+        put16(v, wp_.home_col);
+        unsigned nlines = 0;
+        for (const text::TextLine& l : wp_.lines) nlines += l.row != 0;
+        v.push_back(uint8_t(nlines));
+        for (const text::TextLine& l : wp_.lines) {
+            if (l.row == 0) continue;
+            v.insert(v.end(), {uint8_t(l.row), l.f1, l.f2, l.f3});
+            put16(v, l.page);
+            v.insert(v.end(), {l.line_id[0], l.line_id[1], l.line_id[2], l.left_margin_offset, l.indent_offset,
+                               l.scale_line_id});
+        }
         std::vector<uint8_t> t;
         for (const Cell& x : cells_) t.push_back(x.ext_text);
         rle_encode(v, t);
@@ -1547,6 +1705,25 @@ bool Engine::restore_image(const uint8_t* p, size_t n, size_t& used, bool dry_ru
                 l.marks.push_back({col, rd.u8()});
             }
             wp.scale.lines.push_back(std::move(l));
+        }
+        wp.pending_defined = rd.u8() != 0;
+        wp.home_row = uint16_t(rd.u16());
+        wp.home_col = uint16_t(rd.u16());
+        wp.lines.assign(size_t(r), text::TextLine{});
+        const unsigned nlines = rd.u8();
+        for (unsigned k = 0; k < nlines && rd.ok(); ++k) {
+            text::TextLine l;
+            l.row = rd.u8();
+            l.f1 = rd.u8();
+            l.f2 = rd.u8();
+            l.f3 = rd.u8();
+            l.page = uint16_t(rd.u16());
+            for (uint8_t& b : l.line_id) b = rd.u8();
+            l.left_margin_offset = rd.u8();
+            l.indent_offset = rd.u8();
+            l.scale_line_id = rd.u8();
+            if (l.row < 1 || l.row > r) return false;
+            wp.lines[size_t(l.row - 1)] = std::move(l);
         }
         if (!rd.rle(text_plane, size_t(sz))) return false;
     }
@@ -1889,6 +2066,7 @@ KeyResult Engine::advance_after_field(int fi) {
 KeyResult Engine::key_data(uint8_t c) {
     if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
     if (hex_ != 0) return hex_digit(c);
+    if (wp_.active) return wp_key_data(c);
     return enter_data(c, Entry::Typed);
 }
 
@@ -2021,7 +2199,10 @@ KeyResult Engine::field_exit(Key how) {
 
 KeyResult Engine::send_aid(Aid aid) {
     const uint8_t a = uint8_t(aid);
-    if (read_cmd_) {
+    if (read_cmd_ == text::kReadTextScreen) {
+        send(kOpPutGet, 0, text_read_reply(a, cursor_));
+        read_cmd_ = 0;
+    } else if (read_cmd_) {
         answer_read(kOpPutGet, read_cmd_, a, false);
         read_cmd_ = 0;
     } else {

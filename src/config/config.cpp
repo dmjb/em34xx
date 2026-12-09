@@ -167,6 +167,7 @@ bool load_config_file(const std::string& path, AppConfig& cfg, std::string& erro
         }
         get(*t, "device_name", cfg.tn5250.device_name);
         get(*t, "terminal_type", cfg.tn5250.terminal_type);
+        get(*t, "text_support", cfg.tn5250.text_support);
         get(*t, "tls", cfg.tn5250.tls);
         if (get(*t, "tls_verify", b)) {
             cfg.tn5250.tls_verify = b ? TlsVerify::System : TlsVerify::None;
@@ -284,6 +285,7 @@ Host link (configuration only; the TN5250 bridge is not implemented yet):
       --tn5250-device NAME  device name (DEVNAME)
       --tn5250-type TYPE    terminal type for every display station (default:
                             derived, 3477 colour IBM-3477-FC, mono IBM-3477-FG)
+      --tn5250-text-support experimental: claim 5250 text support (WP mode)
       --tn5250-tls          use TLS (servers listen on port 992 by convention)
       --tn5250-tls-verify MODE
                             system (default: the host's certificate store
@@ -447,6 +449,7 @@ bool parse_command_line(int argc, char** argv, AppConfig& cfg, std::string& erro
             if (!parse_port(v, cfg.tn5250.port)) { error = "bad --tn5250-port"; return false; }
         } else if (a == "--tn5250-device") { if (!need(cfg.tn5250.device_name)) return false; }
         else if (a == "--tn5250-type") { if (!need(cfg.tn5250.terminal_type)) return false; }
+        else if (a == "--tn5250-text-support") cfg.tn5250.text_support = true;
         else if (a == "--tn5250-tls") cfg.tn5250.tls = true;
         else if (a == "--tn5250-tls-insecure" || a == "--tn5250-no-verify") cfg.tn5250.tls_verify = TlsVerify::None;
         else if (a == "--tn5250-tls-verify") {

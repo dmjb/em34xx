@@ -34,6 +34,22 @@ Bytes wsf(std::initializer_list<Bytes> fields) {
     return out;
 }
 
+// One WRITE TEXT SCREEN line (1-byte L): F1, F2, row, F3, page, line ID,
+// margin and indent offsets, scale line ID, image.
+Bytes text_line(uint8_t f1, uint8_t row, const Bytes& image) {
+    Bytes body{f1, 0x00, 0x00, row, 0x00, 0x00, 0x00, 0x00, 0x07, row, 0x00, 0x00, 0x01};
+    body.insert(body.end(), image.begin(), image.end());
+    return cat({{uint8_t(body.size() + 1)}, body});
+}
+
+// WRITE TEXT SCREEN: F1 80 (5250 format), F2, F3, home position row 3
+// column 1, then the lines.
+Bytes write_text(uint8_t f3, std::initializer_list<Bytes> lines, uint8_t f2 = 0x00) {
+    Bytes body{0x00, 0x80, f2, f3, 0x00, 0x03, 0x00, 0x01};
+    for (const auto& l : lines) body.insert(body.end(), l.begin(), l.end());
+    return sf(0x36, body);
+}
+
 // DEFINE TEXT SCREEN FORMAT, LL 000E: P, F1, F2 (AS/400, V2R3), a body of
 // 14 rows, status line row 1, scale line row 2, no LINE command field, the
 // pitch indicator at column 17, the first body line at row 3.
@@ -276,4 +292,86 @@ TEST_CASE("Save Screen and Restore Screen keep WP mode and its definitions") {
     CHECK(h.e.wp().scale.lines[0].marks[0].column == 0x05);
     CHECK(h.e.wp().pending.insert_mode());
     CHECK(h.e.wp().special.value == 0x1F);
+}
+
+TEST_CASE("FR 15-147: WRITE TEXT SCREEN writes its lines, and F3 homes the cursor and unlocks") {
+    Host h(with_text());
+    h.write(wsf({text_format(),
+                 write_text(0x48, {text_line(0x80, 1, eb("STATUS")), text_line(0x80, 3, eb("Body text"))})}));
+    CHECK(h.out.empty());
+    CHECK(h.row(0) == "STATUS");
+    CHECK(h.row(2) == "Body text");
+    CHECK(h.e.cursor_row() == 2);
+    CHECK(h.e.cursor_col() == 0);
+    CHECK_FALSE(h.e.indicators().keyboard_locked);
+}
+
+TEST_CASE("FR Table 15-60: a WRITE TEXT SCREEN line is checked") {
+    Host h(with_text());
+    h.write(wsf({text_format()}));
+    h.write(wsf({write_text(0x00, {text_line(0x80, 30, eb("X"))})}));   // row past the screen
+    CHECK(sense_of(h.take()) == 0x10050114);
+    h.write(wsf({write_text(0x00, {Bytes{0x05, 0x80, 0x00, 0x00, 0x01}})}));   // L shorter than a line's fixed part
+    CHECK(sense_of(h.take()) == 0x10050113);
+    h.write(wsf({sf(0x36, {0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01})}));   // F1 bit 0 off: 3270 format
+    CHECK(sense_of(h.take()) == 0x10050112);
+}
+
+TEST_CASE("FR 15-142: READ TEXT SCREEN waits for an AID and returns the modified lines") {
+    Host h(with_text());
+    h.write(wsf({text_format(), write_text(0x48, {text_line(0x80, 3, eb("abc")), text_line(0x80, 4, eb("def"))}),
+                 sf(0x32, {0x00, 0x80, 0x00, 0x00})}));
+    REQUIRE(h.out.empty());
+    h.type("X");   // over the 'a' of row 3
+    CHECK(h.row(2) == "Xbc");
+    CHECK(h.e.key_aid(Aid::Enter) == KeyResult::Accepted);
+    REQUIRE(h.out.size() == 1);
+    const Record r = h.take();
+    CHECK(r.opcode == kOpPutGet);
+    // Cursor 3,2, AID F1, then the READ TEXT SCREEN reply: F1 C0, FF 0000,
+    // home 0003 0001, and one line: row 3, F1 with bits 3 and 4 set.
+    const Bytes line = cat({{0x11, 0x98, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x07, 0x03, 0x00, 0x00, 0x01},
+                            eb("Xbc")});
+    const Bytes sfr = cat({{0x00, uint8_t(12 + line.size()), 0xD9, 0x32, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01},
+                           line});
+    CHECK(r.data == cat({{0x03, 0x02, 0xF1}, sfr}));
+    CHECK(h.e.indicators().keyboard_locked);
+}
+
+TEST_CASE("FR 15-150: with pending operations defined, READ TEXT SCREEN adds PENDING DATA") {
+    Host h(with_text());
+    h.write(wsf({text_format(), sf(0x33, {0x00, 0x00, 0x00}), write_text(0x48, {text_line(0x80, 3, eb("abc"))}),
+                 sf(0x32, {0x00, 0x80, 0x00, 0x00})}));
+    h.e.key_function(Key::Insert);
+    h.type("Z");
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    const Bytes d = h.take().data;
+    CHECK(d[8] == 0xD0);   // reply F1: line format, structured field, pending data follows
+    REQUIRE(d.size() >= 16);
+    const Bytes pending(d.end() - 16, d.end());
+    CHECK(pending == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x80, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+}
+
+TEST_CASE("typing in WP mode: only on a line the host wrote and did not protect") {
+    Host h(with_text());
+    h.write(wsf({text_format(), write_text(0x48, {text_line(0x80, 3, eb("abc")), text_line(0xC0, 4, eb("locked"))})}));
+    h.type("Q");
+    CHECK(h.row(2) == "Qbc");
+    h.e.key_function(Key::CursorDown);
+    h.e.key_function(Key::CursorLeft);
+    CHECK(h.e.key_data(eb("Q")[0]) == KeyResult::Error);   // F1 bit 1: text on this line may not change
+    CHECK(h.row(3) == "locked");
+}
+
+TEST_CASE("text support on: the Query Reply claims single language Office Editor/Text support") {
+    Host h(with_text());
+    h.write(wsf({sf(0x70, {0x00})}));
+    const Bytes q = h.take().data;
+    // The capabilities start 49 bytes in (cursor, AID, LL, D9 70 80, 41 more): byte 2.
+    REQUIRE(q.size() > 51);
+    CHECK(q[51] == 0x08);
+    Host off;
+    off.write(wsf({sf(0x70, {0x00})}));
+    CHECK(off.take().data[51] == 0x00);
 }

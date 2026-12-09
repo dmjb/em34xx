@@ -69,6 +69,7 @@ Client::Client(TelnetConfig cfg, TransportFactory factory)
       engine_([&cfg] {
           EngineOptions o = EngineOptions::for_terminal_type(effective_type(cfg));
           o.codepage = ebcdic::CodePage::find(cfg.codepage);
+          o.text_support = cfg.text_support;
           return o;
       }()) {
     engine_.set_record_sink([this](const Record& r) { queue_outbound(r); });

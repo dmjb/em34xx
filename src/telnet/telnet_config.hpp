@@ -51,6 +51,10 @@ struct TelnetConfig {
     // hosts may need 1.0 or 1.1 (some only SSLv3).
     TlsVersion tls_min_version = TlsVersion::Tls1_2;
     TlsVersion tls_max_version = TlsVersion::Any;
+    // Experimental: claim 5250 text support (WP mode, OfficeVision/400) in
+    // the Query Reply and accept its structured fields (docs/tn5250.md,
+    // "Text support"). Incomplete; off by default and never saved.
+    bool text_support = false;
     std::string codepage = "37";         // EBCDIC CCSID used for translation
     std::map<std::string, std::string> env;  // extra RFC 2877 NEW-ENVIRON variables
 

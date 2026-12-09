@@ -113,6 +113,12 @@ struct WpState {
     text::PendingOperations pending;
     text::SpecialCharacters special;
     text::FakeDpKeys fake_dp;
+    bool pending_defined = false;     // a DEFINE PENDING OPERATIONS came: READ TEXT SCREEN adds PENDING DATA
+    // WRITE TEXT SCREEN: the home position (1-based) and, per row, the line
+    // written there (row 0: none). The line image itself is in the cells.
+    uint16_t home_row = 1;
+    uint16_t home_col = 1;
+    std::vector<text::TextLine> lines;
 };
 
 // The downloaded tables. FR keeps one set for the whole controller, shared by
@@ -205,6 +211,11 @@ private:
     void cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i);
     // DEFINE TEXT SCREEN FORMAT: into WP mode (FR 15-144).
     void enter_wp_mode(const text::ScreenFormat& f);
+    void write_text_screen(const text::WriteText& w);
+    void read_text_screen();
+    std::vector<uint8_t> text_read_reply(uint8_t aid, int cursor) const;
+    text::TextLine* wp_line(int row);
+    KeyResult wp_key_data(uint8_t c);
     void check_continued_entry(uint16_t ffw, const std::vector<uint16_t>& fcws) const;   // FR 15-25
     void apply_cc0(uint8_t cc0);
     void apply_cc1(uint8_t cc1, int cursor_order);
