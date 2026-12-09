@@ -1,0 +1,8 @@
+vector CMD-ACT-02
+title Activate Write with nothing armed
+covers S-CMD-12
+level 54G0010
+start online 0
+send 01 C1
+settle
+expect status 04/0E

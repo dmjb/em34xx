@@ -1,0 +1,19 @@
+vector CMD-SM-01
+title Set Mode accepts modes 00, 03 and 80 and refuses 01 and 02
+covers S-CMD-19
+level 54G0010
+start online 0
+send 13 03
+settle
+expect status 00/0E
+send 13 80
+settle
+expect status 00/0E
+send 13 01
+settle
+expect status 08/0E
+send 05 04
+settle
+send 13 02
+settle
+expect status 08/0E

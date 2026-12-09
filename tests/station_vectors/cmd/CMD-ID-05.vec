@@ -1,0 +1,8 @@
+vector CMD-ID-05
+title Read Data to the model: 16 bytes, model ID first
+covers S-CMD-23
+level 54G0010
+start online 0
+read 88
+expect length 16
+expect resp 24 FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00

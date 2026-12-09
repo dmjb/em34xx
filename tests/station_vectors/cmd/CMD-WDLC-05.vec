@@ -1,0 +1,8 @@
+vector CMD-WDLC-05
+title Without a count the command is invalid
+covers S-CMD-10
+level 54G0010
+start online 0
+send 15 00 00 11 C1 C2 C3
+settle
+expect status 08/0E

@@ -1,0 +1,20 @@
+vector CMD-EXC-01
+title While an exception is latched a load is dropped from its first command
+covers S-CMD-21
+level 54G0010
+start online 0
+send 0E
+settle
+expect status 08/0E
+send 15 00 05 05 04 15 00 07
+settle
+expect status 08/0E
+send 13 00
+settle
+expect status 08/0E
+send 62
+settle
+expect status 08/0E
+send 05 00
+settle
+expect status 08/0E

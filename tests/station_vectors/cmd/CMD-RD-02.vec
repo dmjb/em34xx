@@ -1,0 +1,8 @@
+vector CMD-RD-02
+title A fresh buffer reads as nulls; the 24x80 buffer is 2000 cells
+covers S-CMD-16 S-CMD-20
+level 54G0010
+start online 0
+read 18
+expect length 2000
+expect resp 00 00 00 00 *

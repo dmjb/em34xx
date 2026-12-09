@@ -1,0 +1,17 @@
+vector CMD-Q-01
+title A 16-byte load is accepted; a longer one runs its first 16 bytes, then overrun
+covers S-CMD-4
+level 54G0010
+start online 0
+send 15 00 00 11 0B C1 C2 C3 C4 C5 C6 C7 C8 C9 D1 D2
+settle
+expect status 00/0E
+read 1C
+expect resp 00 0B 00 0B 00 00
+send 15 00 50 11 0B C1 C2 C3 C4 C5 C6 C7 C8 C9 D1 D2 17 00
+settle
+expect status 0A/0E
+send 05 04
+settle
+read 1C
+expect resp 00 5B 00 5B 00 00   # the first 16 bytes ran, the Load Cursor did not

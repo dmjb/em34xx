@@ -1,0 +1,12 @@
+vector LINK-PWR-01
+title Power-on status: one frame before Set Mode, two after
+covers S-LINK-1 S-LINK-2
+level 54G0010
+start power 0
+expect frames 0E/1E/7       # one frame, end of message, power-on exception
+poll
+expect frames 0E/1E/7
+send 13 00                  # Set Mode
+expect none
+settle
+expect frames 00/DE/0 00/7  # status (no exception) to the station's address, then byte 2

@@ -1,0 +1,9 @@
+vector CMD-ACT-03
+title Activate Read with nothing armed
+covers S-CMD-12
+level 54G0010
+start online 0
+send 00
+expect none
+settle
+expect status 04/0E

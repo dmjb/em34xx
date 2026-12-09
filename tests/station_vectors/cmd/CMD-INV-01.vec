@@ -1,0 +1,55 @@
+vector CMD-INV-01
+title Command codes with no function are invalid commands
+covers S-CMD-22
+level 54G0010
+start online 0
+send 0E
+settle
+expect status 08/0E
+send 05 04
+settle
+send 1B
+settle
+expect status 08/0E
+send 05 04
+settle
+send 1F
+settle
+expect status 08/0E
+send 05 04
+settle
+send 22
+settle
+expect status 08/0E
+send 05 04
+settle
+send 42
+settle
+expect status 08/0E
+send 05 04
+settle
+send E2
+settle
+expect status 08/0E
+send 05 04
+settle
+send 2D
+settle
+expect status 08/0E
+send 05 04
+settle
+send 82
+settle
+expect status 08/0E
+send 05 04
+settle
+send C2
+settle
+expect status 08/0E
+send 05 04
+settle
+send FF
+settle
+expect status 08/0E
+send 05 04
+settle

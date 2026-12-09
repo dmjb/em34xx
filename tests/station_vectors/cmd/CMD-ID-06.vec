@@ -1,0 +1,9 @@
+vector CMD-ID-06
+title Read Info needs parameter 80
+covers S-CMD-23
+level 54G0010
+start online 0
+read 0B 00
+expect none
+poll
+expect status 08/0E

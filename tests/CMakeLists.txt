@@ -27,6 +27,11 @@ target_link_libraries(em34xx_unit_tests PRIVATE em34xx_machines em34xx_host em34
 target_compile_definitions(em34xx_unit_tests PRIVATE EM34XX_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME unit COMMAND em34xx_unit_tests)
 
+# Station conformance vectors (docs/spec/3487-station.md): plays
+# tests/station_vectors against the emulated 3487 and FakeStation.
+add_executable(em34xx_station_vectors station_vectors_runner.cpp fake_station.cpp)
+target_link_libraries(em34xx_station_vectors PRIVATE em34xx_machines em34xx_host em34xx_warnings)
+
 # Runtime and developer tooling: configuration, monitor, probes, presentation.
 add_executable(em34xx_app_tests
   unit_main.cpp
@@ -117,6 +122,22 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/roms/09f4604.bin" AND EXISTS "${PROJECT_SOURCE_
   set_tests_properties(rom_3472_save_setup PROPERTIES LABELS "rom;slow" TIMEOUT 900
                        FIXTURES_REQUIRED nvram3472clean FIXTURES_SETUP nvram3472)
   set_tests_properties(rom_3472_boot_saved PROPERTIES LABELS "rom;slow" TIMEOUT 900 FIXTURES_REQUIRED nvram3472)
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/roms/54g0010.bin")
+  # Station conformance vectors (docs/spec/3487-station.md) on the 3487: a
+  # first boot saves a setup, every vector then starts from a copy of it.
+  set(nvram_vectors "${CMAKE_CURRENT_BINARY_DIR}/3487-vectors.nvram")
+  add_test(NAME rom_3487_vectors_nvram_clean COMMAND ${CMAKE_COMMAND} -E rm -f "${nvram_vectors}")
+  add_test(NAME rom_3487_vectors_setup
+           COMMAND em34xx-headless --model 3487 --rom-dir "${PROJECT_SOURCE_DIR}/roms" --batch
+                   --nvram "${nvram_vectors}" --rc "${CMAKE_CURRENT_SOURCE_DIR}/station_vectors/baseline-setup.rc")
+  add_test(NAME rom_3487_station_vectors
+           COMMAND em34xx_station_vectors --station 3487 --rom-dir "${PROJECT_SOURCE_DIR}/roms"
+                   --nvram "${nvram_vectors}" "${CMAKE_CURRENT_SOURCE_DIR}/station_vectors")
+  set_tests_properties(rom_3487_vectors_nvram_clean PROPERTIES LABELS "rom;slow" FIXTURES_SETUP vec3487clean)
+  set_tests_properties(rom_3487_vectors_setup PROPERTIES LABELS "rom;slow" TIMEOUT 600
+                       FIXTURES_REQUIRED vec3487clean FIXTURES_SETUP vec3487)
+  set_tests_properties(rom_3487_station_vectors PROPERTIES LABELS "rom;slow" TIMEOUT 1800 FIXTURES_REQUIRED vec3487)
 endif()
 
 # Telnet core (src/telnet): links em34xx_telnet alone.

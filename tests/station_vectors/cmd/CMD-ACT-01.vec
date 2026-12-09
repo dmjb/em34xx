@@ -1,0 +1,10 @@
+vector CMD-ACT-01
+title After a preactivate command only an Activate is accepted
+covers S-CMD-12
+level 54G0010
+start online 0
+send 15 00 05 1E
+settle
+send 1C
+settle
+expect status 04/0E

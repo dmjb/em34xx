@@ -1,0 +1,8 @@
+vector CMD-ACT-04
+title An Activate Read inside a load is an invalid command
+covers S-CMD-12
+level 54G0010
+start online 0
+send 15 00 00 00
+settle
+expect status 08/0E

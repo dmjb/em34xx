@@ -1,0 +1,10 @@
+vector CMD-WDLC-03
+title A count longer than the load writes the bytes received
+covers S-CMD-10
+level 54G0010
+start online 0
+send 15 00 00 11 05 C1 C2
+settle
+expect status 00/0E
+read 1C
+expect resp 00 02 00 02 00 00

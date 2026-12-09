@@ -1,0 +1,8 @@
+vector CMD-REG-01
+title After Set Mode the counters and the cursor are 0
+covers S-CMD-6 S-CMD-9
+level 54G0010
+start online 0
+read 1C
+expect resp 00 00 00 00 00 00
+expect length 6

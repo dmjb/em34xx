@@ -1,0 +1,11 @@
+vector CMD-EXC-03
+title The first exception is kept until it is reset
+covers S-CMD-21
+level 54G0010
+start online 0
+send 01 C1
+settle
+expect status 04/0E
+send 0E
+settle
+expect status 04/0E

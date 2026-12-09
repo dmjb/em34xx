@@ -1,0 +1,19 @@
+vector CMD-CLR-03
+title Clear with the reference counter at or past the end; to the last cell
+covers S-CMD-17
+level 54G0010
+start online 0
+send 15 00 00 11 09 C1 C2 C3 C4 C5 C6 C7 C8 C9
+settle
+send 15 00 06 07 07 D0 12
+settle
+expect status 0C/0E
+send 05 04
+settle
+send 15 00 06 07 07 CF 12
+settle
+expect status 00/0E
+send 15 00 00
+settle
+read 0A
+expect resp C1 C2 C3 C4 C5 C6 00 00 00 00 *

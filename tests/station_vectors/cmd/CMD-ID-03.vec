@@ -1,0 +1,7 @@
+vector CMD-ID-03
+title Read Device ID to the model: 24 on a monochrome unit
+covers S-CMD-23
+level 54G0010
+start online 0
+read 8C
+expect resp 24

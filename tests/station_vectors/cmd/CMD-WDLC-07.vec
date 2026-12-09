@@ -1,0 +1,13 @@
+vector CMD-WDLC-07
+title The largest count is the queue size less 2 (64-byte queue)
+covers S-CMD-10 S-CMD-5
+level 54G0010
+start online 0
+send 05 40 02
+settle
+send 11 3E C1
+settle
+expect status 00/0E
+send 11 3F C1
+settle
+expect status 08/0E

@@ -1,0 +1,16 @@
+vector CMD-CLR-01
+title Clear sets the cells from the address counter to the reference counter to null
+covers S-CMD-17
+level 54G0010
+start online 0
+send 15 00 00 11 09 C1 C2 C3 C4 C5 C6 C7 C8 C9
+settle
+send 15 00 03 07 00 06 12
+settle
+expect status 00/0E
+read 1C
+expect resp 00 03 00 09 00 06
+send 15 00 00
+settle
+read 0A
+expect resp C1 C2 C3 00 00 00 00 C8 C9 00 *

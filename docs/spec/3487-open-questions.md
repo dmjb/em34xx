@@ -1,0 +1,49 @@
+# 3487 station specification: open questions
+
+What [3487-station.md](3487-station.md) could not settle, at firmware
+level 54G0010. **Hardware** marks a question that only a real 3487 (or a
+real controller on a real cable) can settle. The others could be settled
+with more vectors or with the IBM documents.
+
+## Link
+
+- **Hardware.** The status bit 20 that alternates from one poll response to
+  the next comes from em34xx's model of the link chip: the firmware's
+  power-on test expects it to alternate, so the model makes it alternate. On
+  a real 3487, does it alternate on every response, only on polls, or does
+  it mean something else? The PAI's definition of that bit is needed.
+- **Hardware.** How many polls a real 3487 answers busy after a load or a
+  read. The emulated station is seldom busy for more than a poll or two,
+  because the link model clears busy as soon as the firmware has taken the
+  message; Read Data showed 3 to 6 busy polls.
+- **Hardware.** Line timing: frame and turnaround times, and the longest
+  gap between polls the station tolerates before it considers the
+  controller gone.
+- Right after power-on and Set Mode, the screen follows writes only some
+  time later (writes made during the first second or so appear later
+  together). Is that a refresh delay or an initialisation window? (Screen
+  expectations allow 500 ms.)
+
+## Device commands
+
+- The PAI names of `06`/`16` (moving data), `0A` (read to end of row) and
+  exception code `02`.
+- What these accepted commands do: `03 04 09 0D 0F 14 19 1A 1D`, `29`,
+  `45 49 51 5C`, device 3 (`63 66 68 69 6A 6B 6C 71 72 76 7A 7C 7D 7E`),
+  and `89 92 98 9C A2 A8 A9 AC B8 BC C8 C9 CC D8 DC E8 E9 EC F8 FC`
+  (§2.10 of the spec).
+- `0D` loads the address counter with values unrelated to the buffer. Is
+  that a search command whose result is not a buffer address, or a fault?
+- Some commands followed by two or more operand bytes leave the station
+  busy with no end seen in 100 polls: `0F`, `45`, `51`, `63`, `71`. Does a
+  real 3487 recover, and how?
+- A Write Data and Load Cursor count that runs past both the end of the
+  load and the end of the queue: with the 16-byte queue it is an invalid
+  command (CMD-Q-03); with the 64-byte queue a count running one byte past
+  the queue was accepted. The rule for the 64-byte queue is not settled.
+- Bit 7 of a poll (`90`, `B0`, `D0`, `F0` are answered as polls).
+- Set Mode `03` and `80` are accepted: what do they select?
+- Reset (`02`) restarts the whole station in about 9 s of emulated time. Is
+  the time the same on a real 3487 (it includes the power-on tests)? Resets
+  to the other devices (`22`, `42`, `E2`) are invalid; `62` is End of
+  Queue and `A2` is accepted. What does `A2` reset?

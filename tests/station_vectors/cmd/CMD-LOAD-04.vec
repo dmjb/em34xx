@@ -1,0 +1,13 @@
+vector CMD-LOAD-04
+title Two loads sent back to back both run
+covers S-CMD-3
+level 54G0010
+start online 0
+send 15 00 00 11 03 C1 C2 C3
+send 15 00 50 11 02 C4 C5
+settle
+expect status 00/0E
+send 15 00 50
+settle
+read 08
+expect resp C4

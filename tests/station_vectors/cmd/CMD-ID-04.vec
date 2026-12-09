@@ -1,0 +1,7 @@
+vector CMD-ID-04
+title Read Device ID to the indicators
+covers S-CMD-23
+level 54G0010
+start online 0
+read 4C
+expect resp 80

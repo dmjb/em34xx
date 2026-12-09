@@ -1,0 +1,9 @@
+vector CMD-WCD-02
+title WCD byte 2 follows only when byte 1 has bit 40
+covers S-CMD-20
+level 54G0010
+start online 0
+send 05 04 40 08            # 40 08 are commands here, not byte 2
+settle
+expect status 08/0E
+expect size 24 80

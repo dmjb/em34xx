@@ -1,0 +1,17 @@
+vector CMD-RI-02
+title Read Immediate at the last cell, then past the end
+covers S-CMD-14
+level 54G0010
+start online 0
+send 15 07 CF
+settle
+read 08
+expect resp 00
+poll
+expect status 00/0E
+read 1C
+expect resp 07 D0 00 00 00 00
+read 08
+expect none
+poll
+expect status 0C/0E

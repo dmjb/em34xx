@@ -1,0 +1,14 @@
+vector CMD-Q-03
+title A count that runs past the end of the queue: invalid command after the bytes that fit
+covers S-CMD-4 S-CMD-10
+level 54G0010
+start online 0
+send 15 00 50 11 0C C1 C2 C3 C4 C5 C6 C7 C8 C9 D1 D2 D3
+settle
+expect status 08/0E
+send 05 04
+settle
+send 15 00 50
+settle
+read 0A
+expect resp C1 C2 C3 C4 C5 C6 C7 C8 C9 D1 D2 00 *

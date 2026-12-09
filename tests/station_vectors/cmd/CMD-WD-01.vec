@@ -1,0 +1,18 @@
+vector CMD-WD-01
+title Write Data then Activate Write writes at the address counter; the cursor stays
+covers S-CMD-11
+level 54G0010
+start online 0
+send 15 00 05 1E
+settle
+expect status 00/0E
+send 01 C1 C2 C3 C4
+expect none
+settle
+expect status 00/0E
+read 1C
+expect resp 00 09 00 00 00 00
+send 15 00 00
+settle
+read 0A
+expect resp 00 00 00 00 00 C1 C2 C3 C4 00 *

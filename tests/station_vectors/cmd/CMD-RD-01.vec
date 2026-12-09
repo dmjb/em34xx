@@ -1,0 +1,18 @@
+vector CMD-RD-01
+title Read Data returns the buffer from the address counter to its end
+covers S-CMD-16
+level 54G0010
+start online 0
+send 15 00 00 11 09 C1 C2 C3 C4 C5 C6 C7 C8 C9
+settle
+send 15 00 03
+settle
+read 18
+expect length 1997
+expect resp C4 C5 C6 C7 C8 C9 00 *
+poll
+expect status 02/0E
+send 05 04
+settle
+read 1C
+expect resp 07 D0 00 09 00 00

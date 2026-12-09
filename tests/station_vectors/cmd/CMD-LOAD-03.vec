@@ -1,0 +1,12 @@
+vector CMD-LOAD-03
+title End of Queue ends a load; what follows it is ignored
+covers S-CMD-2
+level 54G0010
+start online 0
+send 15 00 00 11 03 C1 C2 C3 62 15 00 50 11 02 C4 C5
+settle
+expect status 00/0E
+send 15 00 50
+settle
+read 08
+expect resp 00

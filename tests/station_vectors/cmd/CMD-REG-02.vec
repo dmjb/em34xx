@@ -1,0 +1,11 @@
+vector CMD-REG-02
+title Read Registers returns address counter, cursor, reference counter
+covers S-CMD-6 S-CMD-7 S-CMD-8 S-CMD-9
+level 54G0010
+start online 0
+send 15 00 05 07 00 09 17 00 30
+settle
+expect status 00/0E
+read 1C
+expect resp 00 05 00 30 00 09
+expect cursor 0 48

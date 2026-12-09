@@ -1,0 +1,28 @@
+vector CMD-WCD-01
+title WCD byte 2 bit 08 selects 27x132; the buffer is then 3696 cells
+covers S-CMD-20
+level 54G0010
+start online 0
+send 05 40 08
+settle
+expect status 00/0E
+expect size 27 132
+send 15 0D EB
+settle
+read 08
+read 08
+poll
+expect status 00/0E
+send 15 00 00
+settle
+read 18
+expect length 3696
+send 05 44 00
+settle
+expect size 24 80
+read 1C
+expect resp 0E 70 00 00 00 00   # the address counter is kept across the switch
+send 15 00 00
+settle
+read 18
+expect length 2000

@@ -1,0 +1,14 @@
+vector CMD-LOAD-01
+title Several commands in one load run in order
+covers S-CMD-1
+level 54G0010
+start online 0
+send 15 00 00 11 03 C1 C2 C3 15 00 50 11 02 C4 C5
+settle
+expect status 00/0E
+send 15 00 00
+settle
+read 0A
+expect resp C1 C2 C3 00 *
+read 0A
+expect resp C4 C5 00 *

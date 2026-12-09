@@ -1,0 +1,13 @@
+vector CMD-EXC-02
+title A WCD with reset exception clears the latch and the rest of its load runs
+covers S-CMD-21
+level 54G0010
+start online 0
+send 0E
+settle
+expect status 08/0E
+send 05 04 15 00 07
+settle
+expect status 00/0E
+read 1C
+expect resp 00 07 00 00 00 00

@@ -1,0 +1,24 @@
+vector CMD-WD-02
+title Activate Write past the end of the buffer: overrun, the rest is lost
+covers S-CMD-11 S-CMD-13
+level 54G0010
+start online 0
+send 15 07 CE 1E
+settle
+send 01 D1 D2 D3 D4
+settle
+expect status 0A/0E
+send 05 04
+settle
+read 1C
+expect resp 07 D0 00 00 00 00
+send 15 07 CE
+settle
+read 08
+expect resp D1
+read 08
+expect resp D2
+send 15 00 00
+settle
+read 08
+expect resp 00

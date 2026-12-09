@@ -1,0 +1,7 @@
+vector CMD-ID-02
+title Read Device ID to the keyboard: the keyboard ID (122-key typewriter keyboard)
+covers S-CMD-23
+level 54G0010
+start online 0
+read 2C
+expect resp 02

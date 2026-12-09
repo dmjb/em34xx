@@ -1,0 +1,14 @@
+vector CMD-WDLC-02
+title The count takes the next bytes as data whatever they are
+covers S-CMD-10
+level 54G0010
+start online 0
+send 15 00 00 11 05 C1 C2 15 00 50 11 01 C3
+settle
+expect status 00/0E
+read 1C
+expect resp 00 06 00 06 00 00
+send 15 00 00
+settle
+read 0A
+expect resp C1 C2 15 00 50 C3 00 *

@@ -1,0 +1,14 @@
+vector CMD-RR-01
+title Read to end of row (0A) returns the rest of the row and moves to the next
+covers S-CMD-15
+level 54G0010
+start online 0
+send 15 00 00 11 09 C1 C2 C3 C4 C5 C6 C7 C8 C9
+settle
+send 15 00 04
+settle
+read 0A
+expect length 76
+expect resp C5 C6 C7 C8 C9 00 *
+read 1C
+expect resp 00 50 00 09 00 00

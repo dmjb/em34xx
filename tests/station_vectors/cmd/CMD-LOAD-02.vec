@@ -1,0 +1,11 @@
+vector CMD-LOAD-02
+title A command and its operands must be in one message
+covers S-CMD-1
+level 54G0010
+start online 0
+send 15                     # Load Address Counter without its operands
+settle
+expect status 00/0E
+send 00 07                  # starts a new load: 00 is an Activate Read with nothing armed
+settle
+expect status 04/0E

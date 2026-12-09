@@ -1,0 +1,10 @@
+vector CMD-REG-03
+title Counters take any value when loaded; the check comes when they are used
+covers S-CMD-6 S-CMD-7 S-CMD-8
+level 54G0010
+start online 0
+send 15 FF FF 07 07 D0 17 07 D0
+settle
+expect status 00/0E
+read 1C
+expect resp FF FF 07 D0 07 D0

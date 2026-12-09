@@ -1,0 +1,16 @@
+vector CMD-RI-01
+title Read Immediate returns the byte at the address counter and steps it
+covers S-CMD-14
+level 54G0010
+start online 0
+send 15 00 00 11 09 C1 C2 C3 C4 C5 C6 C7 C8 C9
+settle
+send 15 00 03
+settle
+read 08
+expect resp C4
+expect length 1
+read 08
+expect resp C5
+read 1C
+expect resp 00 05 00 09 00 00

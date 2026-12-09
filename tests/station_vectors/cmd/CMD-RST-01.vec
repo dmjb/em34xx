@@ -1,0 +1,10 @@
+vector CMD-RST-01
+title Reset restarts the station: silent, then power-on status
+covers S-CMD-24 S-LINK-3
+level 54G0010
+start online 0
+send 02
+expect none
+await 60
+expect frames 0E/0E/7
+expect silent-ms 5000 15000

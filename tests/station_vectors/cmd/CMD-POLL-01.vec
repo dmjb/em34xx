@@ -1,0 +1,13 @@
+vector CMD-POLL-01
+title Every command with code 10 is a poll, whatever its device bits
+covers S-CMD-25
+level 54G0010
+start online 0
+send 90
+expect frames ../0 00/7
+send B0
+expect frames ../0 00/7
+send D0
+expect frames ../0 00/7
+send F0
+expect frames ../0 00/7
