@@ -26,6 +26,7 @@ namespace tn5250 {
 enum OperatorError : uint16_t {
     kErrDataNotAllowed = 0x0004,    // keyboard data in an MSR / light pen (I/O) field [doc UG]
     kErrProtected = 0x0005,         // cursor in protected area [doc UG, FR 16]
+    kErrSysReqKey = 0x0006,         // a key not valid in the system request state [doc UG]
     kErrMandatoryEnterAid = 0x0007, // AID with a mandatory entry field unentered [doc UG]
     kErrAlphaOnly = 0x0008,         // alphabetic-only field [doc UG]
     kErrNumericOnly = 0x0009,       // numeric-only field [doc UG]
@@ -148,6 +149,7 @@ public:
     // Inspection, for tests and the probe.
     const std::vector<Field>& fields() const { return fields_; }
     int error_row() const;
+    bool system_request() const { return sysreq_; }
     bool read_pending() const { return read_cmd_ != 0; }
     uint8_t pending_aid() const { return pending_aid_; }
     const EngineOptions& options() const { return opt_; }
@@ -198,6 +200,14 @@ private:
     void enter_error_state();
     void restore_error_line();
     KeyResult field_exit(Key how);
+    // The system request state (FR 16.1.8, 16.3.4): the error line becomes
+    // an input line for an option the host takes with the SRQ flag.
+    void enter_sysreq();
+    void leave_sysreq();   // the error line and cursor as they were
+    KeyResult sysreq_function(Key key);
+    KeyResult sysreq_data(uint8_t c);
+    KeyResult sysreq_aid(Aid aid);
+    KeyResult sysreq_invalid();   // leave the state, then error 0006
     KeyResult advance_after_field(int field_idx);
     // Leaving a field the operator has keyed in (FR 15-20, 16-6): 0 if the
     // contents may stand, else the operator error to post. exit_key: left
@@ -275,6 +285,12 @@ private:
     // 2 for the second.
     uint8_t hex_ = 0;
     uint8_t hex_high_ = 0;
+    // System request state. locked_ keeps the keyboard state underneath,
+    // which Error Reset or Enter returns to.
+    bool sysreq_ = false;
+    int sysreq_row_ = -1;
+    int sysreq_cursor_ = 0;
+    std::vector<Cell> sysreq_saved_;
 
     uint8_t read_cmd_ = 0;            // pending 42 / 52 / 82, or 0
     uint8_t pending_aid_ = 0;         // AID held until the next read

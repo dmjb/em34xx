@@ -312,6 +312,7 @@ TEST_CASE("tn5250 editing: Sys Req and Help outside an error state") {
     Host h;
     h.write(signon_stream());
     CHECK(h.e.key_function(Key::SysReq) == KeyResult::Accepted);
+    CHECK(h.e.key_aid(Aid::Enter) == KeyResult::Accepted);
     const Record s = h.take();
     CHECK(s.flags == kFlagSrq);
     CHECK(s.data.empty());

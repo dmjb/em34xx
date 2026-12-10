@@ -103,8 +103,7 @@ struct Indicators {
     bool cursor_blink = false;       // WTD CC1 / error state cursor blink
     ErrorState error = ErrorState::None;
     uint16_t error_code = 0;         // operator error code (BCD-style, e.g. 0x0005)
-    bool system_request = false;     // Sys Req line active (not used yet: Sys Req
-                                     // is sent to the host at once, RFC 1205 4.3)
+    bool system_request = false;     // the Sys Req line is open (FR 16.1.8)
     // Keyboard clicker (FR 16.1): on in normal unlocked state, off when
     // locked or in an error state.
     bool clicker = false;

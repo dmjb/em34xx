@@ -195,6 +195,8 @@ TEST_CASE("FR 16.2.4.1: Sys Req used to exit a field must find its requirements 
     h.e.key_function(Key::Reset);
     h.e.key_function(Key::FieldExit);
     CHECK(h.e.key_function(Key::SysReq) == KeyResult::Accepted);
+    CHECK(h.e.indicators().system_request);
+    CHECK(h.e.key_aid(Aid::Enter) == KeyResult::Accepted);
     REQUIRE(h.out.size() == 1);
     CHECK(h.take().flags == kFlagSrq);
 
@@ -205,11 +207,12 @@ TEST_CASE("FR 16.2.4.1: Sys Req used to exit a field must find its requirements 
     CHECK(m.e.indicators().error_code == kErrMandatoryFill);
     CHECK(m.out.empty());
 
-    // Locked, Sys Req still goes out.
+    // Locked, Sys Req still opens the line, and Enter sends it.
     Host l;
     l.write({0x04, 0x40});
     REQUIRE(l.e.indicators().keyboard_locked);
     CHECK(l.e.key_function(Key::SysReq) == KeyResult::Accepted);
+    CHECK(l.e.key_aid(Aid::Enter) == KeyResult::Accepted);
     CHECK(l.out.size() == 1);
 }
 
@@ -272,6 +275,7 @@ TEST_CASE("FR 16.1.5: WRITE ERROR CODE and loss of the system end a hex entry") 
     s.e.key_function(Key::Hex);
     s.e.set_system_available(false);
     CHECK(s.e.key_function(Key::SysReq) == KeyResult::Accepted);
+    CHECK(s.e.key_aid(Aid::Enter) == KeyResult::Accepted);
     REQUIRE(s.out.size() == 1);
     CHECK(s.take().flags == kFlagSrq);
 }
@@ -345,4 +349,188 @@ TEST_CASE("UG 0018: a refused key leaves the field exit wait in place") {
     CHECK_FALSE(a.e.indicators().cursor_blink);
     CHECK(a.e.key_data(0xE9) == KeyResult::Accepted);
     CHECK(at(a, 4) == 0xE9);
+}
+
+// ---------------------------------------------------------------------------
+// The system request state (FR 16.1.8, 16.3.4; 5250 Functions Reference
+// SA21-9247-6 Figure 2-10 for the keys; UG 0006)
+
+namespace {
+
+// two_fields() with a message on the error line (row 24).
+Bytes with_message() {
+    return cat({two_fields(), {0x04, 0x11, 0x00, 0x00, 0x11, 0x18, 0x02}, eb("HELLO")});
+}
+
+} // namespace
+
+TEST_CASE("FR 16.3.4: Sys Req saves the error line and opens an input line on it") {
+    Host h;
+    h.write(with_message());
+    h.type("AB");
+    REQUIRE(h.row(23) == " HELLO");
+    CHECK(h.e.key_function(Key::FieldExit) == KeyResult::Accepted);
+    const int cur_row = h.e.cursor_row(), cur_col = h.e.cursor_col();
+
+    CHECK(h.e.key_function(Key::SysReq) == KeyResult::Accepted);
+    CHECK(h.out.empty());                               // nothing goes yet
+    const Indicators i = h.e.indicators();
+    CHECK(i.system_request);
+    CHECK_FALSE(i.keyboard_locked);
+    CHECK_FALSE(i.input_inhibited);
+    CHECK(h.e.cell(23, 0).ch == 0x34);                  // column separator, underscore
+    for (int c = 1; c < 80; ++c) CHECK(h.e.cell(23, c).ch == 0x00);
+    CHECK(h.e.cursor_row() == 23);
+    CHECK(h.e.cursor_col() == 1);
+    CHECK(h.e.key_function(Key::SysReq) == KeyResult::Ignored);
+
+    h.type("3");
+    CHECK(h.e.cell(23, 1).ch == 0xF3);
+    CHECK(at(h, 1) == 0xC1);                            // the fields are untouched
+    CHECK(h.e.key_aid(Aid::Enter) == KeyResult::Accepted);
+    REQUIRE(h.out.size() == 1);
+    const Record r = h.take();
+    CHECK(r.opcode == kOpNoOp);
+    CHECK(r.flags == kFlagSrq);
+    CHECK(r.data == Bytes{0xF3});                       // no cursor address, no AID
+    CHECK_FALSE(h.e.indicators().system_request);
+    CHECK(h.row(23) == " HELLO");                       // the line is back
+    CHECK(h.e.cursor_row() == cur_row);
+    CHECK(h.e.cursor_col() == cur_col);
+    CHECK_FALSE(h.e.indicators().keyboard_locked);      // unlocked, as before
+}
+
+TEST_CASE("FR 16-10: leading and embedded nulls go as blanks, trailing nulls not at all") {
+    Host h;
+    h.write(two_fields());
+    h.e.key_function(Key::SysReq);
+    h.e.key_function(Key::CursorRight);
+    h.type("3");
+    h.e.key_function(Key::CursorRight);
+    h.e.key_function(Key::CursorRight);
+    h.type("X");
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data == Bytes{0x40, 0xF3, 0x40, 0x40, 0xE7});
+
+    // An empty line sends the header alone: the host shows its menu.
+    h.e.key_function(Key::SysReq);
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data.empty());
+}
+
+TEST_CASE("FR 16.1.8: Error Reset leaves the line; Input Inhibited stays if it was on") {
+    Host h;
+    h.write(with_message());
+    h.e.key_function(Key::SysReq);
+    h.type("90");
+    CHECK(h.e.key_function(Key::Reset) == KeyResult::Accepted);
+    CHECK(h.out.empty());
+    CHECK_FALSE(h.e.indicators().system_request);
+    CHECK(h.row(23) == " HELLO");
+    CHECK_FALSE(h.e.indicators().input_inhibited);
+
+    Host l;
+    l.write({0x04, 0x40});
+    REQUIRE(l.e.indicators().input_inhibited);
+    l.e.key_function(Key::SysReq);
+    CHECK_FALSE(l.e.indicators().input_inhibited);      // the line takes keys
+    l.type("3");
+    CHECK(l.e.cell(23, 1).ch == 0xF3);
+    l.e.key_function(Key::Reset);
+    CHECK(l.e.indicators().input_inhibited);
+    CHECK(l.e.indicators().keyboard_locked);
+}
+
+TEST_CASE("UG 0006: a key not valid on the system request line") {
+    // Figure 2-10: Attn, Help, Cmd keys, Dup, Field-, Roll, Print and
+    // Record Backspace cause an error.
+    struct Press { const char* name; KeyResult (*fn)(Engine&); };
+    const Press presses[] = {
+        {"F3", [](Engine& e) { return e.key_aid(Aid::F3); }},
+        {"Roll Up", [](Engine& e) { return e.key_aid(Aid::RollUp); }},
+        {"Print", [](Engine& e) { return e.key_aid(Aid::Print); }},
+        {"Help", [](Engine& e) { return e.key_function(Key::Help); }},
+        {"Attn", [](Engine& e) { return e.key_function(Key::Attention); }},
+        {"Dup", [](Engine& e) { return e.key_function(Key::Dup); }},
+        {"Field-", [](Engine& e) { return e.key_function(Key::FieldMinus); }},
+    };
+    for (const Press& p : presses) {
+        CAPTURE(p.name);
+        Host h;
+        h.write(with_message());
+        h.e.key_function(Key::SysReq);
+        h.type("3");
+        CHECK(p.fn(h.e) == KeyResult::Error);
+        CHECK(h.out.empty());                           // not even Attn goes out
+        CHECK_FALSE(h.e.indicators().system_request);
+        CHECK(h.e.indicators().error_code == kErrSysReqKey);
+        CHECK(h.e.key_function(Key::Reset) == KeyResult::Accepted);
+        CHECK(h.row(23) == " HELLO");                   // the line before Sys Req
+        CHECK_FALSE(h.e.indicators().input_inhibited);
+    }
+}
+
+TEST_CASE("FR 16.3.4: editing on the system request line") {
+    Host h;
+    h.write(two_fields());
+    h.e.key_function(Key::SysReq);
+    h.type("ABC");
+    h.e.key_function(Key::CursorLeft);
+    h.e.key_function(Key::CursorLeft);
+    h.e.key_function(Key::Delete);                      // A C
+    CHECK(h.e.cell(23, 2).ch == 0xC3);
+    h.e.key_function(Key::Insert);
+    h.type("X");                                        // A X C
+    CHECK(h.e.cell(23, 2).ch == 0xE7);
+    CHECK(h.e.cell(23, 3).ch == 0xC3);
+    h.e.key_function(Key::EraseEof);                    // A X
+    CHECK(h.e.cell(23, 3).ch == 0x00);
+    h.e.key_function(Key::Home);
+    CHECK(h.e.cursor_col() == 1);
+    h.e.key_function(Key::CursorLeft);                  // wraps on the line
+    CHECK(h.e.cursor_row() == 23);
+    CHECK(h.e.cursor_col() == 79);
+    h.e.key_function(Key::CursorDown);                  // stays on it
+    CHECK(h.e.cursor_row() == 23);
+    CHECK(h.e.cursor_col() == 1);
+    h.e.key_function(Key::EraseInput);
+    CHECK(h.e.cell(23, 1).ch == 0x00);
+    h.type("1");
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data == Bytes{0xF1});
+}
+
+TEST_CASE("FR 15-6: a host command abandons the system request line, a bare read does not") {
+    Host h;
+    h.write(with_message());
+    h.e.key_function(Key::SysReq);
+    h.type("3");
+    h.write({0x04, 0x42, 0x00, 0x00});                 // Read Input Fields: arms only
+    CHECK(h.e.indicators().system_request);
+    CHECK(h.e.cell(23, 1).ch == 0xF3);
+
+    h.write({0x04, 0x11, 0x00, 0x00, 0x11, 0x01, 0x02}); // WTD, nothing in it
+    CHECK_FALSE(h.e.indicators().system_request);
+    CHECK(h.row(23) == " HELLO");
+    CHECK(h.out.empty());
+
+    // Save Screen in the state saves the screen without the line.
+    h.e.key_function(Key::SysReq);
+    h.write({0x04, 0x02});
+    CHECK_FALSE(h.e.indicators().system_request);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().opcode == kOpSaveScreen);
+}
+
+TEST_CASE("FR 16.3.4: Sys Req opens the line on the row the SOH names") {
+    Host h;
+    h.write({0x04, 0x40, 0x04, 0x11, 0x00, 0x08,
+             0x01, 0x07, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00});   // error row 5
+    h.e.key_function(Key::SysReq);
+    CHECK(h.e.cursor_row() == 4);
+    CHECK(h.e.cursor_col() == 1);
+    CHECK(h.e.cell(4, 0).ch == 0x34);
 }

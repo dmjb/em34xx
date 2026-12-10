@@ -295,15 +295,18 @@ Indicators Engine::indicators() const {
     Indicators i;
     i.system_available = system_available_;
     i.message_waiting = message_waiting_;
-    i.keyboard_locked = locked_;
-    i.input_inhibited = locked_ || error_ != ErrorState::None;
+    // The system request state unlocks the keyboard for its line whatever
+    // the state underneath (FR 16.1.8).
+    i.keyboard_locked = locked_ && !sysreq_;
+    i.input_inhibited = i.keyboard_locked || error_ != ErrorState::None;
     i.insert_mode = insert_;
     // Blinking: CC1, an operator error, or waiting for Field Exit (FR 15-19:
     // the cursor stays under the last character and blinks).
     i.cursor_blink = blink_ || error_ != ErrorState::None || fer_wait_;
     i.error = error_;
     i.error_code = error_code_;
-    i.clicker = !locked_ && error_ == ErrorState::None;
+    i.clicker = !i.input_inhibited;
+    i.system_request = sysreq_;
     return i;
 }
 
@@ -349,6 +352,7 @@ void Engine::set_system_available(bool on) {
 }
 
 int Engine::error_row() const {
+    if (sysreq_) return sysreq_row_;
     // While an error shows, its row stays the error row even if an SOH
     // selects another (a 5494 rejects such an SOH, FR 15-8).
     if (error_ != ErrorState::None && active_error_row_ >= 0 && active_error_row_ < rows_) return active_error_row_;
@@ -411,6 +415,12 @@ void Engine::process_stream(const std::vector<uint8_t>& d, uint8_t opcode) {
     // (FR 15-114).
     std::vector<uint8_t> save_partial;
     bool saved_partial = false;
+    // A 5494 rejects the host's commands with a contention error while the
+    // operator is on the system request line (FR 15-6, 15-107); TN5250
+    // cannot resolve that, so the line is abandoned and the command runs
+    // [design]. A read that only arms an AID leaves it be.
+    const bool arm_only = d.size() == 4 && d[0] == 0x04 && (d[1] == 0x42 || d[1] == 0x52 || d[1] == 0x82);
+    if (sysreq_ && !arm_only) leave_sysreq();
     try {
         while (i < d.size()) {
             if (d[i] != 0x04) throw Error{kSenseNoEscape};
@@ -1698,6 +1708,7 @@ KeyResult Engine::advance_after_field(int fi) {
 }
 
 KeyResult Engine::key_data(uint8_t c) {
+    if (sysreq_) return sysreq_data(c);
     if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
     if (hex_ != 0) return hex_digit(c);
     return enter_data(c, Entry::Typed);
@@ -1848,6 +1859,7 @@ KeyResult Engine::send_aid(Aid aid) {
 KeyResult Engine::key_aid(Aid aid) {
     if (aid == Aid::Help) return key_function(Key::Help);
     if (aid == Aid::None || aid == Aid::QueryReply) return KeyResult::Ignored;
+    if (sysreq_) return sysreq_aid(aid);
     if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
     if (hex_ != 0) return post_error(kErrHexEntry);   // not a hex digit (UG 0023)
     // A Roll key in insert mode is an error (FR 16.2.1.4). FR names no code;
@@ -1858,6 +1870,7 @@ KeyResult Engine::key_aid(Aid aid) {
 }
 
 KeyResult Engine::key_function(Key key) {
+    if (sysreq_) return sysreq_function(key);
     // In hexadecimal entry only hex digits are valid (UG 0023). Error Reset
     // leaves the mode [design: FR does not say how to abandon an entry], and
     // Attn is a signal key that touches no keyboard state (FR 16.2.2.1).
@@ -1903,15 +1916,15 @@ KeyResult Engine::key_function(Key key) {
         if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
         return aid_checks(Aid::Help);   // UG 0020 lists Help among the AID keys
     case Key::SysReq:
-        // RFC 1205 4.3: a header-only record with SRQ; the host answers
-        // with Cancel Invite / Save Screen / its menu.
+        // Opens the system request line, locked or unlocked, but not in an
+        // error state (FR 16.3.4).
         if (error_ != ErrorState::None) return KeyResult::Ignored;
         // Used to exit a field, Sys Req must find the field's requirements
         // met, or it is an error and Sys Req is ignored (FR 16.2.4.1; UG
         // 0020 lists it for a right-adjust field).
         if (!locked_)
             if (const uint16_t e = active_field_error()) return post_error(e);
-        send(kOpNoOp, kFlagSrq, {});
+        enter_sysreq();
         return KeyResult::Accepted;
     default: break;
     }
@@ -2086,6 +2099,158 @@ KeyResult Engine::key_function(Key key) {
     }
     if (!keep_fer) fer_wait_ = false;
     refresh_attrs();
+    changed();
+    return KeyResult::Accepted;
+}
+
+// ---------------------------------------------------------------------------
+// System request state (FR 16.1.8, 16.3.4)
+//
+// Sys Req saves the error line and clears it: a column separator and
+// underscore attribute in column 1, nulls after it, the cursor in column 2.
+// The operator types an option there; Enter sends it with the SRQ flag
+// (RFC 1205 4.3: the host takes data after the header as the option chosen
+// from its System Request menu; observed on OS/400 V5R2, where "3" shows
+// Display Job without the menu) and puts the line back. Error Reset puts it
+// back without sending. Both return to the keyboard state Sys Req was
+// pressed in.
+//
+// Which keys act follows the 5250 Functions Reference (SA21-9247-6,
+// Figure 2-10); the others are error 0006 (UG). How the cursor keys move
+// on a one-line input is not described: they stay on the line [design].
+
+namespace {
+constexpr uint8_t kSysReqAttr = 0x34;   // column separator, underscore (FR 16-10)
+}
+
+void Engine::enter_sysreq() {
+    const int row = error_row();
+    sysreq_row_ = row;
+    sysreq_cursor_ = cursor_;
+    sysreq_saved_.assign(cells_.begin() + row * cols_, cells_.begin() + (row + 1) * cols_);
+    sysreq_ = true;
+    insert_ = false;
+    for (int c = 0; c < cols_; ++c) {
+        set_ch(row * cols_ + c, c == 0 ? kSysReqAttr : kNull);
+        set_ext(row * cols_ + c, 0, 0);
+    }
+    set_cursor(row * cols_ + 1);
+    refresh_attrs();
+    changed();
+}
+
+void Engine::leave_sysreq() {
+    if (!sysreq_) return;
+    const int row = sysreq_row_;
+    sysreq_ = false;
+    insert_ = false;
+    if (int(sysreq_saved_.size()) == cols_ && row >= 0 && row < rows_)
+        for (int c = 0; c < cols_; ++c) {
+            const Cell& x = sysreq_saved_[size_t(c)];
+            set_ch(row * cols_ + c, x.ch);
+            set_ext(row * cols_ + c, x.ext_primary, x.ext_color);
+        }
+    sysreq_saved_.clear();
+    sysreq_row_ = -1;
+    set_cursor(sysreq_cursor_);
+    refresh_attrs();
+    changed();
+}
+
+KeyResult Engine::sysreq_invalid() {
+    leave_sysreq();
+    return post_error(kErrSysReqKey);
+}
+
+KeyResult Engine::sysreq_data(uint8_t c) {
+    const int last = sysreq_row_ * cols_ + cols_ - 1;
+    if (insert_) {
+        if (cells_[size_t(last)].ch != kNull) {   // no room: the key is refused [design]
+            ++alarms_;
+            return KeyResult::Error;
+        }
+        for (int a = last; a > cursor_; --a) set_ch(a, cells_[size_t(a - 1)].ch);
+    }
+    set_ch(cursor_, c);
+    if (cursor_ < last) set_cursor(cursor_ + 1);   // the last position keeps the cursor
+    changed();
+    return KeyResult::Accepted;
+}
+
+KeyResult Engine::sysreq_aid(Aid aid) {
+    switch (aid) {
+    case Aid::Enter: {
+        // Leading and embedded nulls become blanks, trailing nulls go (FR
+        // 16-10); OS/400 takes blanks around an option but not nulls
+        // (observed, V5R2).
+        const int base = sysreq_row_ * cols_;
+        int end = cols_;
+        while (end > 1 && cells_[size_t(base + end - 1)].ch == kNull) --end;
+        std::vector<uint8_t> text;
+        for (int c = 1; c < end; ++c) {
+            const uint8_t ch = cells_[size_t(base + c)].ch;
+            text.push_back(ch == kNull ? 0x40 : ch);
+        }
+        leave_sysreq();
+        send(kOpNoOp, kFlagSrq, std::move(text));
+        return KeyResult::Accepted;
+    }
+    case Aid::Clear: {
+        // Valid in the state; what it does there is not described. It
+        // leaves the line and acts as in the state underneath [hypothesis].
+        leave_sysreq();
+        return key_aid(aid);
+    }
+    default: return sysreq_invalid();   // Cmd keys, Roll, Print, Help, Record Backspace
+    }
+}
+
+KeyResult Engine::sysreq_function(Key key) {
+    const int first = sysreq_row_ * cols_ + 1, last = sysreq_row_ * cols_ + cols_ - 1;
+    switch (key) {
+    case Key::SysReq: return KeyResult::Ignored;
+    case Key::Reset:
+        leave_sysreq();
+        return KeyResult::Accepted;
+    case Key::CursorLeft:
+    case Key::Backspace:
+        set_cursor(cursor_ > first ? cursor_ - 1 : last);
+        break;
+    case Key::CursorRight:
+        set_cursor(cursor_ < last ? cursor_ + 1 : first);
+        break;
+    case Key::CursorUp:
+    case Key::CursorDown:
+    case Key::Home:
+    case Key::NewLine:
+    case Key::FieldAdvance:
+    case Key::FieldBackspace:
+        set_cursor(first);
+        break;
+    case Key::FieldExit:
+    case Key::FieldPlus:
+        // As in the only field there is: the rest of it nulled, and the
+        // cursor on to the next field, which is the same one [design].
+        for (int a = cursor_; a <= last; ++a) set_ch(a, kNull);
+        set_cursor(first);
+        break;
+    case Key::EraseEof:
+        for (int a = cursor_; a <= last; ++a) set_ch(a, kNull);
+        break;
+    case Key::EraseInput:
+        for (int a = first; a <= last; ++a) set_ch(a, kNull);
+        set_cursor(first);
+        break;
+    case Key::Delete:
+        for (int a = cursor_; a < last; ++a) set_ch(a, cells_[size_t(a + 1)].ch);
+        set_ch(last, kNull);
+        break;
+    case Key::Insert:
+        insert_ = !insert_;
+        break;
+    // Attn, Help, Dup, Field-, Field Mark, Hex and anything else.
+    default: return sysreq_invalid();
+    }
     changed();
     return KeyResult::Accepted;
 }
