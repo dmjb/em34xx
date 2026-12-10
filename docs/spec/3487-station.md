@@ -939,7 +939,7 @@ Online settings:
 | Cursor blink | yes, **no** | not observable through the display model |
 | Row/column indicator | **on**, off | off: the cursor position is not shown on the status line (S-DSP-8). *observed* LOC-ROWCOL-01 |
 | Rule line: style, intensified, follows cursor | **horizontal**, vertical, cross; yes, **no**; **yes**, no | the ruler of the Rule key (S-LOC-6). Not observable through the display model |
-| Auto dim, delay | **yes**, no; 5, **10**, 20 minutes | after the delay without a key the screen goes dark; the key that brings it back is not sent. The time runs from the last key. With the default, the reference dims between 360 and 365 s of emulated time after the last key, not 600 (open questions). *observed* LOC-DIM-01 to LOC-DIM-04; the dark screen on the rendered screen |
+| Auto dim, delay | **yes**, no; 5, **10**, 20 minutes | after the delay without a key the screen goes dark; the key that brings it back is not sent. The time runs from the last key, or from Set Mode if no key has been pressed. With the default, the reference dims about 362 s of emulated time after it (a key 360 s later is sent, one 364 s later is not; the edge moves by a second or two with the timing of the vector), not 600 (open questions). *observed* LOC-DIM-01 to LOC-DIM-06; the dark screen on the rendered screen |
 | Extended display | **off**, PS, ECB1, ECB2 | no identification answer changes. *observed* LOC-EXT-01. Otherwise not observed |
 | Split screen format, reverse image | | offered only in other modes or units. Not observed |
 | Lines per inch | 3, 4, **6**, 8 | the line spacing of local prints (S-LOC-8). *observed* LOC-PRT-01, LOC-PRT-03 |

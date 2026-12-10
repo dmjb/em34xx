@@ -1,0 +1,16 @@
+vector LOC-DIM-05
+title Auto dim measured from a key pressed long after Set Mode: a key 360 s later is still sent
+covers S-LOC-2
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+wait 100000
+key tap 32
+keys 100
+expect keys 05
+wait 360000
+key tap 1C
+keys 500
+expect keys 11
