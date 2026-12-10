@@ -1,10 +1,10 @@
 vector LOC-EXT-01
 title Extended display PS: the identification answers do not change
-covers S-LOC-2
+covers S-LOC-2 S-LOC-4
 level 54G0010
 skip fake
-setting extended-display ps
 start online 0
+change extended-display ps
 read 8C
 expect resp 24
 read 88

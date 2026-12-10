@@ -1,0 +1,12 @@
+vector DSP-COL-06
+title Colour unit: cells before any attribute, and blank cells, are green
+covers S-DSP-12
+level 54G0010
+variant 3487-HC
+skip fake
+start online 0
+send 15 00 00 11 02 C1 C2
+settle
+expect look 0 0 green
+expect look 0 1 green
+expect look 10 40 green

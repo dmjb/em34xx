@@ -110,6 +110,7 @@ Controller steps:
 | `start power [A]` | power the station on (with the saved setup, station address `A`, default 0) and poll every 500 ms until it answers. The answer is the last response. |
 | `start online [A]` | `start power`, then send Set Mode `13 00` and settle |
 | `setting NAME VALUE` | before the first `start`: the station's saved setup holds this value (S-LOC-2), as if set in setup and saved. The station powers on with it; `restart` keeps it. Names and values below |
+| `change NAME VALUE` | after `start`, on line: the operator changes this online setting in Online Setup now, the controller polling meanwhile. For settings the station does not keep over a power cycle (S-LOC-4) |
 | `start boot MS` | power the station on and let MS ms pass with the line silent (no answer needed) |
 | `restart power\|online [A]`, `restart boot MS` | as `start`, after a power cycle that keeps what the station has saved (its setup) |
 | `address A` | talk to station address A from now on |
@@ -146,6 +147,7 @@ the vector):
 | `expect look ROW COL WORD...` | the cell is drawn so: `normal`, or any of `reverse high underline blink colsep hidden` and colour names |
 | `expect cursor-shown yes\|no` | whether the cursor is shown |
 | `expect statusline COL P...` | the status line's characters from that column on match |
+| `expect statuslook COL WORD...` | the status line cell is drawn so (words as `expect look`) |
 | `expect level new\|same` | the last response's key level differs from (or equals) the one before |
 | `expect keys P...\|none` | the codes the last `keys` step collected |
 | `expect keyboard set\|typematic XX`, `expect keyboard mode CODE N` | how the station has set up its keyboard (§4) |
@@ -158,11 +160,12 @@ Setting names (§5.1, S-LOC-2) and their values: `terminal-mode
 one-display|two-displays|display-printer|two-displays-printer`,
 `display-address-1 A`, `display-address-2 A`, `printer-address A`,
 `character-set country|multinational`, `column-132 enable|disable`,
-`extended-display off|ps|ecb1|ecb2`, `serial PPSSSSSSS` (two plant
+`column-separator enable|disable` (colour unit only), `serial PPSSSSSSS` (two plant
 positions, then seven serial positions, each 0-9 or A-Z), `row-column
 on|off`, `print-key local|system`, `lines-per-inch 3|4|6|8`,
 `typematic-rate normal|fast`, `typematic-delay short|normal|long`,
-`auto-dim yes|no`, `auto-dim-delay 5|10|20`. The runner applies them to
+`auto-dim yes|no`, `auto-dim-delay 5|10|20`. With `change` only:
+`extended-display off|ps|ecb1|ecb2`. The runner applies them to
 the reference by keying through its setup screens; it knows only the
 values the vectors use.
 
@@ -530,6 +533,8 @@ look wraps from the last cell to the first.
 
 **S-DSP-3** The attribute bits, of the attribute `20 + bits`:
 
+On the monochrome unit (the colour unit: S-DSP-12):
+
 | Bit | Effect |
 | --- | --- |
 | `01` | reverse image |
@@ -537,9 +542,11 @@ look wraps from the last cell to the first.
 | `04` | underline |
 | `08` | blink |
 | `10` | column separators |
-| `07` all three | non-display: the cells are not shown. With `10` (attribute `3F`) the column separators still are. |
+| `07` all three | non-display: the cells are not shown. With `10` (attributes `37`, `3F`) the cells are still marked with column separators. |
 
-The bits combine. *observed* DSP-ATTR-01 to DSP-ATTR-03.
+The bits combine. *observed* DSP-ATTR-01 to DSP-ATTR-03. *hypothesis*: that
+the separators of non-display cells are drawn on the tube (the display
+model draws nothing in a hidden cell).
 
 **S-DSP-4** Byte `00` (null) is shown blank. So are `01`-`1F` and `FF`,
 except two:
@@ -705,6 +712,99 @@ names are those em34xx's controller uses (`src/host/twinax/wsc/device_commands.h
 **S-DSP-11** Before the first Set Mode (after power-on or a Reset) the
 screen is blank, the cursor is shown at row 1, column 80 and the status
 line shows only its position, "1/80". *observed* DSP-PRE-01.
+
+### 3.6 The colour unit
+
+The colour unit (3487-HC, model ID `50`, S-ID-1) keeps the buffer, the
+commands and the attribute positions of the monochrome unit (S-DSP-2): an
+attribute still shows as a blank cell and sets the look of the cells after
+it. Only what the attribute byte means changes. "Drawn in a colour" below
+is the colour the station selects for the cell; the shades are not
+observable (S-DSP-15).
+
+**S-DSP-12** On the colour unit the attribute `20`-`3F` selects a colour
+and a look; there is no high intensity:
+
+| Attribute | Colour | Look |
+| --- | --- | --- |
+| `20` | green | normal |
+| `21` | green | reverse |
+| `22` | white | normal |
+| `23` | white | reverse |
+| `24` | green | underline |
+| `25` | green | reverse, underline |
+| `26` | white | underline |
+| `27` | | non-display |
+| `28` | red | normal |
+| `29` | red | reverse |
+| `2A` | red | blink |
+| `2B` | red | reverse, blink |
+| `2C` | red | underline |
+| `2D` | red | reverse, underline |
+| `2E` | red | underline, blink |
+| `2F` | | non-display |
+| `30` | turquoise | column separators |
+| `31` | turquoise | column separators, reverse |
+| `32` | yellow | column separators |
+| `33` | yellow | column separators, reverse |
+| `34` | turquoise | column separators, underline |
+| `35` | turquoise | column separators, reverse, underline |
+| `36` | yellow | column separators, underline |
+| `37` | | non-display, marked with column separators |
+| `38` | pink | normal |
+| `39` | pink | reverse |
+| `3A` | blue | normal |
+| `3B` | blue | reverse |
+| `3C` | pink | underline |
+| `3D` | pink | reverse, underline |
+| `3E` | blue | underline |
+| `3F` | | non-display, marked with column separators |
+
+As a rule: bit `01` is reverse and bit `04` underline, as on the
+monochrome unit, and the non-display attributes are the same four. But bits
+`02`, `08` and `10` together choose the colour (`02` white over green,
+`08` red, `10` turquoise and, with `02`, yellow; `18` pink and, with `02`,
+blue). Column separators come with `10` alone, and blink only with red,
+from `2A`, `2B` and `2E`. So `28` is plain red, not blink, and `30`-`36`
+are drawn in colour, not blinking. Cells before the first attribute, blank
+cells after `20`, and the attribute cells themselves are green. *observed*
+DSP-COL-01 to DSP-COL-04, DSP-COL-06. *hypothesis*: that this is the
+5250 colour table IBM publishes for its colour stations (open questions).
+
+**S-DSP-13** The colour unit's Offline Setup has a Column Separator
+setting (S-LOC-2), **enable** or disable. With disable, `30`-`36` are drawn
+in their colours with no column separators; `37` and `3F` are still marked
+as with enable. The monochrome unit does not offer the setting and always
+shows column separators. *observed* DSP-COL-05 (disable), DSP-COL-03
+(enable).
+
+**S-DSP-14** On the colour unit the whole status line (S-DSP-8), its
+symbols, the cursor position and operator error codes (S-LOC-7) are drawn
+blue. *observed* DSP-COL-07. *hypothesis*: the colours of the rule above the
+status line (blue in the display model, not seen to be chosen by the
+station) and of the cursor (the display model inverts the cell, so it takes
+the cell's colour).
+
+**S-DSP-15** Not observable through the display model, so *hypothesis*:
+- the shades: the display model draws the seven colours as saturated green,
+  white, red, turquoise (cyan), yellow, pink (magenta) and a light blue, on
+  black;
+- reverse: the cell is filled with its colour and the character drawn in
+  black;
+- blink: the character, underline and separators of a red blinking cell go
+  off and on together, at the monochrome unit's rate.
+
+The colour unit's own setup screens use the colours too (titles and
+function key lines blue, choices white, the selected choice yellow, error
+messages red), which an operator sees but no vector checks. *observed* on
+the rendered screen.
+
+**S-DSP-16** No command or setting switches the colour unit to monochrome
+looks: the controller learns that the station is a colour unit only from
+the model ID (`50`, S-ID-1), and nothing it sends changes the colour
+mapping. Extended display (S-LOC-2) does not change it either. *observed*
+DSP-COL-01 to DSP-COL-04 at the defaults; for extended display PS, ECB1 and
+ECB2, by comparing the cells (no vector).
 
 ## 4. Keyboard
 
@@ -925,7 +1025,8 @@ Offline settings:
 | Display character set | **country specific**, multinational | with the U.S. keyboard, country specific shows code page 037 (S-DSP-5). Multinational shows code page 500: the seven codes `4A 4F 5A 5F B0 BA BB` change character, the cells keep their codes, and no identification answer changes. *observed* LOC-CS-01; the glyphs by comparing the rendered screens |
 | 132 column screen | **enable**, disable | nothing seen: with disable, Write Control Data still selects 27x132. *observed* LOC-132-01 |
 | Printer emulation | 5256, 4214, 3812 SCS | offered only in the printer modes. Not observed; *hypothesis*: what the printer session (S-LOC-9) emulates |
-| Column separators, super/subscript, symbol code page (899, 437) | | offered only in other modes or units. Not observed |
+| Column separator | **enable**, disable | colour unit only: whether attributes `30`-`36` show column separators (S-DSP-13). *observed* DSP-COL-05 |
+| Super/subscript, symbol code page (899, 437) | | offered only in other modes or units. Not observed |
 | ASCII printer type | **standard**, user defined (with an ID 00-99) | not observed |
 | Program download ID | **00**-99 | not observed |
 | Serial number | nine positions, each 0-9 or A-Z: two for the plant of manufacture, seven for the serial | the vital product data: the serial in bytes 23-29, the plant in bytes 32-33 (S-ID-2). *observed* LOC-SER-01 |
@@ -938,9 +1039,9 @@ Online settings:
 | Cursor style | **underline**, block | not observable through the display model |
 | Cursor blink | yes, **no** | not observable through the display model |
 | Row/column indicator | **on**, off | off: the cursor position is not shown on the status line (S-DSP-8). *observed* LOC-ROWCOL-01 |
-| Rule line: style, intensified, follows cursor | **horizontal**, vertical, cross; yes, **no**; **yes**, no | the ruler of the Rule key (S-LOC-6). Not observable through the display model |
+| Rule line: style, intensified, follows cursor | **horizontal**, vertical, cross; yes, **no**; **yes**, no | the ruler of the Rule key (S-LOC-6). On the colour unit "intensified" is replaced by a colour, white or **green**. Not observable through the display model |
 | Auto dim, delay | **yes**, no; 5, **10**, 20 minutes | after the delay without a key the screen goes dark; the key that brings it back is not sent. The time runs from the last key, or from Set Mode if no key has been pressed. With the default, the reference dims about 362 s of emulated time after it (a key 360 s later is sent, one 364 s later is not; the edge moves by a second or two with the timing of the vector), not 600 (open questions). *observed* LOC-DIM-01 to LOC-DIM-06; the dark screen on the rendered screen |
-| Extended display | **off**, PS, ECB1, ECB2 | no identification answer changes. *observed* LOC-EXT-01. Otherwise not observed |
+| Extended display | **off**, PS, ECB1, ECB2; the colour unit also offers ECB3 | no identification answer changes, and on the colour unit the colours do not change (S-DSP-16). Not kept over a power cycle (S-LOC-4). *observed* LOC-EXT-01. Otherwise not observed |
 | Split screen format, reverse image | | offered only in other modes or units. Not observed |
 | Lines per inch | 3, 4, **6**, 8 | the line spacing of local prints (S-LOC-8). *observed* LOC-PRT-01, LOC-PRT-03 |
 | Characters per inch | 5, 6, 8.5, **10**, 12, 17, proportional | local prints. Only the default observed |
@@ -951,9 +1052,12 @@ Online settings:
 | Typematic rate and delay | **normal**, fast; short, **normal**, long | the keyboard's typematic setting (S-KBD-5): rate normal `0C`, fast `04`, plus delay short `00`, normal `20`, long `60`. *observed* LOC-TYPM-01 to LOC-TYPM-04, KBD-MODES-01 |
 | Calculator decimal point | **period**, comma | the calculator (S-LOC-6). Not observed |
 
-**S-LOC-4** Every setting is kept over a power cycle, and so are keystroke
+**S-LOC-4** Every setting but extended display is kept over a power cycle, and so are keystroke
 recordings (S-LOC-6). *observed* LOC-TYPM-01 to LOC-TYPM-04, LOC-ROWCOL-01,
-LOC-REC-01.
+LOC-REC-01. Extended display is back at off after a power cycle, on both
+units. *observed* on the rendered setup screen after a power cycle; no
+vector, since a vector cannot read a setting back. So vectors set it with
+`change`, not `setting` (§0.4).
 
 ### 5.2 Sessions and addresses
 

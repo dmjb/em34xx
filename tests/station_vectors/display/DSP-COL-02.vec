@@ -1,0 +1,33 @@
+vector DSP-COL-02
+title Colour unit: attributes 28-2F select colours
+covers S-DSP-12
+level 54G0010
+variant 3487-HC
+skip fake
+start online 0
+send 15 00 00 11 04 28 C1 C2 20
+settle
+send 15 00 04 11 04 29 C1 C2 20
+settle
+send 15 00 08 11 04 2A C1 C2 20
+settle
+send 15 00 0C 11 04 2B C1 C2 20
+settle
+send 15 00 10 11 04 2C C1 C2 20
+settle
+send 15 00 14 11 04 2D C1 C2 20
+settle
+send 15 00 18 11 04 2E C1 C2 20
+settle
+send 15 00 1C 11 04 2F C1 C2 20
+settle
+expect look 0 0 green           # the attribute's own cell
+expect look 0 1 red                                 # 28
+expect look 0 5 red reverse                         # 29
+expect look 0 9 red blink                           # 2A
+expect look 0 13 red reverse blink                   # 2B
+expect look 0 17 red underline                       # 2C
+expect look 0 21 red reverse underline               # 2D
+expect look 0 25 red underline blink                 # 2E
+expect look 0 29 hidden                              # 2F
+expect look 0 3 green                 # 20 after each pair

@@ -1,0 +1,33 @@
+vector DSP-COL-04
+title Colour unit: attributes 38-3F select colours
+covers S-DSP-12
+level 54G0010
+variant 3487-HC
+skip fake
+start online 0
+send 15 00 00 11 04 38 C1 C2 20
+settle
+send 15 00 04 11 04 39 C1 C2 20
+settle
+send 15 00 08 11 04 3A C1 C2 20
+settle
+send 15 00 0C 11 04 3B C1 C2 20
+settle
+send 15 00 10 11 04 3C C1 C2 20
+settle
+send 15 00 14 11 04 3D C1 C2 20
+settle
+send 15 00 18 11 04 3E C1 C2 20
+settle
+send 15 00 1C 11 04 3F C1 C2 20
+settle
+expect look 0 0 green           # the attribute's own cell
+expect look 0 1 pink                                # 38
+expect look 0 5 pink reverse                        # 39
+expect look 0 9 blue                                # 3A
+expect look 0 13 blue reverse                        # 3B
+expect look 0 17 pink underline                      # 3C
+expect look 0 21 pink reverse underline              # 3D
+expect look 0 25 blue underline                      # 3E
+expect look 0 29 hidden colsep                       # 3F
+expect look 0 3 green                 # 20 after each pair

@@ -152,3 +152,16 @@ with more vectors or with the IBM documents.
   at the prompt.
 - Whether losing the controller on one session of two leaves the other on
   line (S-LOC-3).
+
+## Colour unit (Dec 2026)
+
+- Whether the colour attribute table (S-DSP-12) is exactly the one IBM
+  publishes for 5250 colour stations. It was observed on the reference
+  only; no manual has been checked here.
+- The shades of the seven colours, how reverse and blink look on the
+  tube, and whether the separators of non-display cells are drawn
+  (S-DSP-3, S-DSP-15): the display model draws them, the station only
+  chooses them.
+- The colours of the cursor and of the rule above the status line
+  (S-DSP-14), and of the ruler of the Rule key in either colour setting.
+- What extended display ECB3 (colour unit only) does.

@@ -158,6 +158,7 @@ struct Screen {
     std::vector<uint8_t> exts;    // extension byte (emulator only)
     int cursor_shown = -1;        // 1 shown, 0 not, -1 unknown
     std::vector<uint8_t> status;  // the status line's characters (emulator only)
+    std::vector<uint8_t> status_attrs, status_exts;   // and their attribute and extension bytes
 };
 
 class Station {
@@ -361,7 +362,12 @@ public:
         s.cursor_col = display_->peek8(0x17);
         s.cursor_row = display_->peek8(0x18);
         s.cursor_shown = display_->cursor_on() ? 1 : 0;
-        for (int i = 0; g.status_rows && i < g.cols; ++i) s.status.push_back(machine_->bus().peek8(g.status_start + uint32_t(i) * 3));
+        for (int i = 0; g.status_rows && i < g.cols; ++i) {
+            const uint32_t a = g.status_start + uint32_t(i) * 3;
+            s.status.push_back(machine_->bus().peek8(a));
+            s.status_attrs.push_back(machine_->bus().peek8(a + 1));
+            s.status_exts.push_back(machine_->bus().peek8(a + 2));
+        }
         for (int i = 0; i < g.rows * g.cols; ++i) {
             const uint32_t a = g.main_start + uint32_t(i) * 3;
             s.chars.push_back(machine_->bus().peek8(a));
@@ -627,6 +633,19 @@ private:
             settings_[w[1]] = w[2];
             return true;
         }
+        if (op == "change") {   // change NAME VALUE: change an online setting now, on line
+            if (w.size() != 3) return fatal("change NAME VALUE");
+            if (!started_) return fatal("change comes after start");
+            std::vector<SetupVisit> visits;
+            std::string error;
+            if (!plan_settings({{w[1], w[2]}}, visits, error)) return fatal(error);
+            for (const SetupVisit& v : visits) {
+                if (v.offline) return fatal(w[1] + " is an offline setting: use setting before start");
+                online_visit(v, [&](unsigned ms) { poll_for(ms); });
+            }
+            note("changed " + w[1] + " through the reference's setup");
+            return true;
+        }
         if (op == "start") {
             if (w.size() < 2) return fatal("start power|online [address] | start boot MS");
             std::string error;
@@ -841,9 +860,15 @@ private:
                 note("row " + std::to_string(r) + ": " + t);
             }
             std::string st;
-            char sb[4];
+            char sb[8];
             for (uint8_t b : sc.status) std::snprintf(sb, sizeof sb, "%02X ", b), st += sb;
             note("status line: " + st);
+            if (!sc.status_attrs.empty()) {
+                std::string sl;
+                for (size_t i = 0; i < sc.status_attrs.size(); ++i)
+                    std::snprintf(sb, sizeof sb, "%02X%02X ", sc.status_attrs[i], sc.status_exts[i]), sl += sb;
+                note("status looks: " + sl);
+            }
             note("cursor " + std::to_string(sc.cursor_row) + "," + std::to_string(sc.cursor_col) + (sc.cursor_shown == 1 ? " shown" : " hidden") + " size " +
                  std::to_string(sc.rows) + "x" + std::to_string(sc.cols));
             return true;
@@ -1032,6 +1057,23 @@ private:
             });
             return true;
         }
+        if (what == "statuslook") {   // expect statuslook COL WORD...: how a status line cell is drawn
+            if (w.size() < 4) return fatal("expect statuslook COL normal|reverse|underline|blink|colsep|hidden|COLOUR...");
+            const size_t col = size_t(std::stoi(w[2]));
+            std::vector<std::string> want(w.begin() + 3, w.end());
+            if (want.size() == 1 && want[0] == "normal") want.clear();
+            std::sort(want.begin(), want.end());
+            screen_until(s, [&](const Screen& sc) -> std::string {
+                if (col >= sc.status_attrs.size()) return "outside the status line";
+                std::vector<std::string> got = cell_look(sc.status_attrs[col], sc.status_exts[col], colour_);
+                std::sort(got.begin(), got.end());
+                if (got == want) return std::string();
+                std::string t = "status cell " + std::to_string(col) + " is";
+                for (const std::string& x : got) t += " " + x;
+                return got.empty() ? t + " normal" : t;
+            });
+            return true;
+        }
         if (what == "statusline") {   // expect statusline COL P...: characters on the status line
             if (w.size() < 4) return fatal("expect statusline COL PATTERN...");
             const int c = std::stoi(w[2]);
@@ -1124,8 +1166,35 @@ private:
         while (in >> t) v.push_back(uint8_t(std::stoul(t, nullptr, 16)));
         return v;
     }
+    // One visit to Online Setup; `pause` lets time pass (polling, when the
+    // station is on line).
+    void online_visit(const SetupVisit& v, const std::function<void(unsigned)>& pause) {
+        auto tap = [&](uint8_t c, unsigned ms) {
+            st_.key(c, true);
+            st_.key(c, false);
+            pause(ms);
+        };
+        tap(0x01, 800);   // Setup: Online Setup
+        size_t i = 0;
+        for (; i < v.path.size() && v.path[i] == 0x6A; ++i) tap(0x6A, 200);
+        tap(0x58, 800);   // Enter
+        for (; i < v.path.size(); ++i) tap(v.path[i], 800);
+        for (uint8_t c : v.keys) tap(c, 150);
+        st_.idle(300);
+        tap(0x17, 1500);   // F3: save and exit
+        tap(0x17, 1500);   // F3: leave Online Setup
+    }
+    void poll_for(unsigned ms) {
+        for (unsigned t = 0; t < ms; t += 25) {
+            st_.idle(25);
+            st_.transact(TwinaxMessage{TwinaxFrame{0x10, addr_}});
+        }
+    }
     bool plan_settings(std::vector<SetupVisit>& visits, std::string& error) {
-        std::map<std::string, std::string> rest = settings_;
+        return plan_settings(settings_, visits, error);
+    }
+    bool plan_settings(const std::map<std::string, std::string>& settings, std::vector<SetupVisit>& visits, std::string& error) {
+        std::map<std::string, std::string> rest = settings;
         auto take = [&](const std::string& n) {
             auto it = rest.find(n);
             if (it == rest.end()) return std::string();
@@ -1153,6 +1222,9 @@ private:
         const std::string cs = take("character-set");
         if (cs == "multinational") visits.push_back({true, codes("3F 4F"), codes("6A 29")});
         else if (!cs.empty() && cs != "country") return error = "character-set country|multinational", false;
+        const std::string csep = take("column-separator");   // offered on the colour unit only
+        if (csep == "disable") visits.push_back({true, codes("3F 4F"), codes("60 6A 29")});
+        else if (!csep.empty() && csep != "enable") return error = "column-separator enable|disable", false;
         const std::string c132 = take("column-132");
         if (c132 == "disable") visits.push_back({true, codes("3F 4F"), codes("60 60 60 29")});
         else if (!c132.empty() && c132 != "enable") return error = "column-132 enable|disable", false;
@@ -1179,6 +1251,8 @@ private:
         if (rc == "off") visits.push_back({false, {}, codes("60 60 60 6A 29")});
         else if (!rc.empty() && rc != "on") return error = "row-column on|off", false;
         const std::string ext = take("extended-display");
+        if (&settings == &settings_ && !ext.empty() && ext != "off")
+            return error = "extended-display is not kept over a power cycle: use change after start", false;
         if (!ext.empty() && ext != "off") {
             static const std::map<std::string, std::string> e = {{"ps", "6A 29"}, {"ecb1", "6A 6A 29"}, {"ecb2", "60 29"}};
             if (!e.count(ext)) return error = "extended-display off|ps|ecb1|ecb2", false;
@@ -1236,18 +1310,8 @@ private:
         for (const SetupVisit& v : visits) online |= !v.offline;
         if (online) {
             st_.idle(15000);
-            for (const SetupVisit& v : visits) {
-                if (v.offline) continue;
-                tap(0x01, 800);   // Setup: Online Setup
-                size_t i = 0;
-                for (; i < v.path.size() && v.path[i] == 0x6A; ++i) tap(0x6A, 200);
-                tap(0x58, 800);   // Enter
-                for (; i < v.path.size(); ++i) tap(v.path[i], 800);
-                for (uint8_t c : v.keys) tap(c, 150);
-                st_.idle(300);
-                tap(0x17, 1500);   // F3: save and exit
-                tap(0x17, 1500);   // F3: leave Online Setup
-            }
+            for (const SetupVisit& v : visits)
+                if (!v.offline) online_visit(v, [&](unsigned ms) { st_.idle(ms); });
         }
         note("settings applied through the reference's setup");
         return true;

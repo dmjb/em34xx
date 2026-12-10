@@ -1,0 +1,32 @@
+vector DSP-COL-05
+title Colour unit: Column Separator disable drops the separators from 30-36
+covers S-DSP-13 S-LOC-2
+level 54G0010
+variant 3487-HC
+skip fake
+setting column-separator disable
+start online 0
+send 15 00 00 11 04 30 C1 C2 20
+settle
+send 15 00 04 11 04 31 C1 C2 20
+settle
+send 15 00 08 11 04 32 C1 C2 20
+settle
+send 15 00 0C 11 04 33 C1 C2 20
+settle
+send 15 00 10 11 04 34 C1 C2 20
+settle
+send 15 00 14 11 04 35 C1 C2 20
+settle
+send 15 00 18 11 04 36 C1 C2 20
+settle
+send 15 00 1C 11 04 37 C1 C2 20
+settle
+expect look 0 1 turquoise
+expect look 0 5 turquoise reverse
+expect look 0 9 yellow
+expect look 0 13 yellow reverse
+expect look 0 17 turquoise underline
+expect look 0 21 turquoise reverse underline
+expect look 0 25 yellow underline
+expect look 0 29 hidden colsep

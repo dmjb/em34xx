@@ -1,0 +1,23 @@
+vector DSP-COL-07
+title Colour unit: the status line is drawn blue
+covers S-DSP-14
+level 54G0010
+variant 3487-HC
+skip fake
+start online 0
+send 51 8A                      # message waiting, insert, input inhibited
+settle
+expect statusline 0 !40
+expect statuslook 0 blue        # system available
+expect statuslook 3 blue        # message waiting
+expect statuslook 8 blue        # input inhibited
+expect statuslook 41 blue       # insert
+expect statuslook 78 blue       # cursor position
+expect statuslook 20 blue       # a blank cell
+keys 100
+key down 19
+key tap 11
+key up 19
+keys 300
+expect statusline 28 F9 F0 F1 F5
+expect statuslook 28 blue       # operator error code
