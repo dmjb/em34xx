@@ -1429,21 +1429,33 @@ KeyResult Engine::wp_key_data(uint8_t c) {
         changed();
         return KeyResult::Accepted;
     }
+    // Locate: the character to find. The cursor moves to its next
+    // appearance after the cursor on the text lines; when the screen has
+    // none, with AS/400 system-assisted locate (DEFINE PENDING OPERATIONS F1
+    // bit 5) it goes to the host in PENDING DATA, and otherwise it is error
+    // 0075, "character not found" in the host's message table [hypothesis:
+    // an OfficeVision/400 host given a character that was on the screen did
+    // not move the cursor]. Pressed during a copy, move or delete, the locate
+    // key moves the end of the block the same way and the prompt stays.
+    auto find_after = [&](int from) {
+        for (int a = from + 1; a < size(); ++a)
+            if (cells_[size_t(a)].ch == c && wp_line(a / cols_)) return a;
+        return -1;
+    };
+    if (wp_.nested_locate) {
+        wp_.nested_locate = false;
+        const int a = find_after(cursor_);
+        if (a < 0) return post_error(kErrWpNotFound);
+        set_cursor(a);
+        return KeyResult::Accepted;
+    }
     if (wp_.prompt_fn == 2) {
-        // Locate: the character to find. With AS/400 system-assisted locate
-        // (DEFINE PENDING OPERATIONS F1 bit 5) it goes to the host in
-        // PENDING DATA; otherwise the cursor moves to its next appearance
-        // after the cursor, on the text lines [hypothesis], or it is error
-        // 0075, "character not found" in the host's message table.
-        if (wp_.pending.host_assisted_locate()) return wp_finish_prompt(c);
-        const int from = wp_.prompt_start;
+        const int a = find_after(wp_.prompt_start);
+        if (a < 0 && wp_.pending_defined && wp_.pending.host_assisted_locate()) return wp_finish_prompt(c);
         wp_end_prompt();
-        for (int a = from + 1; a < size(); ++a) {
-            if (cells_[size_t(a)].ch != c || !wp_line(a / cols_)) continue;
-            set_cursor(a);
-            return KeyResult::Accepted;
-        }
-        return post_error(kErrWpNotFound);
+        if (a < 0) return post_error(kErrWpNotFound);
+        set_cursor(a);
+        return KeyResult::Accepted;
     }
     if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);   // copy, move, delete: move the cursor, press Enter
     const int r = cursor_ / cols_;
@@ -1681,6 +1693,7 @@ void Engine::wp_end_prompt() {
         for (int c = 0; c < cols_; ++c) set_ch(pr * cols_ + c, wp_.prompt_saved[size_t(c)].ch);
     if (wp_.prompt_fn == 1 && wp_.prompt_start >= 0) set_cursor(wp_.prompt_start);
     wp_.prompt_fn = 0;
+    wp_.nested_locate = false;
     wp_.prompt_aid = 0;
     wp_.prompt_start = -1;
     wp_.prompt_input = -1;
@@ -2682,7 +2695,20 @@ KeyResult Engine::key_aid(Aid aid) {
         // FUNCTION entry, if it has one, instead of sending its AID; in
         // fake DP mode the host may make it error 0077 (FR 15-153).
         if (wp_.prompt_fn == 6 || wp_.prompt_fn == 7) wp_end_prompt();
-        if (wp_.prompt_fn != 0) return aid == Aid::Enter ? wp_finish_prompt(0) : post_error(kErrWpKeyInPrompt);
+        if (wp_.prompt_fn != 0) {
+            if (aid == Aid::Enter) return wp_finish_prompt(0);
+            if (wp_.prompt_fn >= 3 && wp_.prompt_fn <= 5) {
+                // The locate key during a copy, move or delete.
+                const uint8_t a = uint8_t(aid);
+                const int n = (a >= 0x31 && a <= 0x3C) ? a - 0x30 : (a >= 0xB1 && a <= 0xBC) ? a - 0xB0 + 12 : 0;
+                for (const std::vector<uint8_t>& e : wp_table(wp_tables_.command_keys).entries)
+                    if (n && e.size() >= 2 && e[0] == n && e[1] == 0x02) {
+                        wp_.nested_locate = true;
+                        return KeyResult::Accepted;
+                    }
+            }
+            return post_error(kErrWpKeyInPrompt);
+        }
         const uint8_t a = uint8_t(aid);
         const int n = (a >= 0x31 && a <= 0x3C) ? a - 0x30 : (a >= 0xB1 && a <= 0xBC) ? a - 0xB0 + 12 : 0;
         if (n) {

@@ -134,6 +134,7 @@ struct WpState {
     uint8_t prompt_aid = 0;
     int prompt_start = -1;
     int prompt_input = -1;
+    bool nested_locate = false;       // the locate key pressed during a copy, move or delete
     std::vector<Cell> prompt_saved;
     // What the next READ TEXT SCREEN reply reports of a finished command
     // key function (PENDING DATA F1, start location, locate character, AID),

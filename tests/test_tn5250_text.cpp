@@ -587,25 +587,41 @@ TEST_CASE("copy and delete: the start position goes back in PENDING DATA") {
     CHECK(pending_of(dd)[5] == 0x08);
 }
 
-TEST_CASE("locate: system-assisted sends the character; otherwise the cursor moves to it") {
+TEST_CASE("locate: the cursor moves to the character on the screen; the host is asked only when it is not there") {
+    for (uint8_t assisted : {uint8_t(0x00), uint8_t(0x04)}) {
+        Host h = editor(assisted);
+        h.e.key_aid(Aid(0x31));   // F1: locate
+        CHECK(h.row(16) == "Find?");
+        h.type("d");
+        CHECK(h.out.empty());
+        CHECK(h.e.cursor_col() == 4);
+        CHECK(h.row(16).empty());
+    }
     Host host = editor(0x04);
-    host.e.key_aid(Aid(0x31));   // F1: locate
-    CHECK(host.row(16) == "Find?");
-    host.type("d");
+    host.e.key_aid(Aid(0x31));
+    host.type("z");
     REQUIRE(host.out.size() == 1);
     const Bytes d = host.take().data;
     CHECK(d[2] == 0xF1);   // a locate replies with Enter
-    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x40, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, eb("d")[0], 0x31});
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x40, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, eb("z")[0], 0x31});
 
     Host local = editor();
     local.e.key_aid(Aid(0x31));
-    local.type("d");
-    CHECK(local.out.empty());
-    CHECK(local.e.cursor_col() == 4);
-    CHECK(local.row(16).empty());
-    local.e.key_aid(Aid(0x31));
     local.type("z");
+    CHECK(local.out.empty());
     CHECK(local.e.indicators().error_code == 0x0075);
+}
+
+TEST_CASE("locate during a copy moves the end of the block; the copy prompt stays") {
+    Host h = editor();
+    h.e.key_aid(Aid(0x33));   // copy
+    CHECK(h.e.key_aid(Aid(0x31)) == KeyResult::Accepted);
+    h.type("e");
+    CHECK(h.e.cursor_col() == 5);
+    CHECK(h.row(16) == "Copy?");
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data[1] == 6);   // the cursor on the block's end
 }
 
 TEST_CASE("a command key with no table entry sends its AID; Cmd A and a message entry") {
