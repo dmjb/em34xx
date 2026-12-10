@@ -1,0 +1,118 @@
+vector KBD-ALT-07
+title Alt with the digit row and its neighbours sends 6F 51; other keys that do not send 6F and their own code
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 0E                      # alone 3E
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 16                      # alone 31
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 1E                      # alone 32
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 26                      # alone 33
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 25                      # alone 34
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 2E                      # alone 35
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 36                      # alone 36
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 3D                      # alone 37
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 3E                      # alone 38
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 46                      # alone 39
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 45                      # alone 3A
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 4E                      # alone 3B
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 55                      # alone 3C
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 5D                      # alone 61
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 66                      # alone 3D
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 08                      # alone 6F 57 31: upper-row function keys as the others
+key up 19
+keys 300
+expect keys 6F 51
+key down 19
+key tap 60                      # alone 70: an ordinary key, for contrast
+key up 19
+keys 300
+expect keys 6F 70
+key down 19
+key tap 0B                      # alone 7D
+key up 19
+keys 300
+expect keys 6F 3E
+key down 19
+key tap 6D                      # alone 57 6C: the shift is not sent
+key up 19
+keys 300
+expect keys 6F 6C
+key down 19
+key tap 6F                      # alone 62
+key up 19
+keys 300
+expect keys none
+key down 19
+key tap 06                      # alone 75: leaves the shift made
+key up 19
+keys 300
+expect keys 6F 57 3D
+key down 19
+key tap 60                      # the next key releases it first
+key up 19
+keys 300
+expect keys D7 6F 70

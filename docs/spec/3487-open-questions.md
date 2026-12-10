@@ -165,3 +165,22 @@ with more vectors or with the IBM documents.
 - The colours of the cursor and of the rule above the status line
   (S-DSP-14), and of the ruler of the Rule key in either colour setting.
 - What extended display ECB3 (colour unit only) does.
+
+## Text support (Dec 2026)
+
+Asked for OfficeVision/400's editor in text mode. Nothing of 5250 text
+support was observed on the reference:
+- no command loads a text or extended buffer that the screen shows
+  (§2.10), and extended display changes neither the commands accepted nor
+  any identification answer;
+- the display model shows only a character, an attribute and a colour per
+  cell, so text attributes and text symbols (word underline, required and
+  stop codes, carrier return, tab and indent symbols, displaying text
+  codes) could not be looked for;
+- no key is handled as a text function (S-KBD-4): Alt with a key sends
+  `6F` and its code, or one of the exceptions listed there.
+
+Open: whether the 3487 supports text at all; what the device-3 commands
+(`6x`, `7x`) and the other accepted commands of §2.10 do; what extended
+display PS, ECB1, ECB2 and ECB3 change; and what the controller makes of
+`6F 51`.

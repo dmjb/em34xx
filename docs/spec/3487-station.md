@@ -503,6 +503,15 @@ Hypotheses from the scan:
 - `1A` and `7A` are preactivate writes, like `1E`;
 - `45` and `51` are the indicator writes of S-DSP (§3).
 
+None of these commands changed a visible cell, attribute or colour when
+sent with four data bytes after it, or as a preactivate followed by an
+Activate Write; several raise an exception in one form or the other. The
+set of commands accepted, and every identification answer, are the same
+with extended display off, PS, ECB1 and ECB2 (S-LOC-2). So no extended or
+text buffer that a controller loads was found, and none is specified.
+*observed* by scans (no vector). *hypothesis*: that some of them write
+storage the screen does not show.
+
 **S-CMD-26** Command `45` is accepted alone or with one operand byte; no
 effect on the screen or status line was seen with `45 FF`. With two or more
 operand bytes it raises `08`. *observed* CMD-45-01.
@@ -922,6 +931,22 @@ KBD-122-01 to KBD-122-07.
   it also switches the ruler (the ruler is not observable through the
   display model); the PAI's Home for Alt+Rule, which a controller makes
   of `6D`, suggests not.
+- Other keys that do not send `6F` and their own code with Alt (each
+  checked in a fresh session):
+  - the digit row and its neighbours (`0E 16 1E 26 25 2E 36 3D 3E 46 45
+    4E 55 5D 66`) send `6F 51`, as the function keys do;
+  - the upper row of function keys (`08 10 18 20 28 30 38 40 48 50 57
+    5F`, which alone send `6F 57` and a code) send `6F 51` too, with no
+    shift;
+  - `0B` sends `6F 3E`; `6D` sends `6F 6C` (without the `57` it sends
+    alone); `06` sends `6F 57 3D` and leaves the shift made, so the next
+    key sends `D7` first; `6F` and `67` send nothing;
+  - Setup (`01`), Print (`03`), Record (`09`), Play (`0A`) and `02`, `68`,
+    `78` send nothing with Alt either.
+
+  Every other position that sends a code sends `6F` and that code. No key
+  is handled as a text function. *observed* KBD-ALT-07 and the sweep
+  behind it. *hypothesis*: what the controller makes of `6F 51`.
 - With Alt, function keys F2, F3, F8, F9 and F10 (`0F 17 3F 47 4F`) send
   nothing and leave no mode behind; F1 (`07`) starts a local function
   (§5) that takes the keys after it, except Reset, which still sends `7E`;
