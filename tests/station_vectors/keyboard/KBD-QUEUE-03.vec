@@ -1,0 +1,14 @@
+vector KBD-QUEUE-03
+title Keys pressed before the first Set Mode are dropped
+covers S-KBD-7
+level 54G0010
+skip fake
+start power 0
+key tap 1C
+quiet 30
+key tap 32
+quiet 30
+send 13 00
+settle
+keys 1000
+expect keys none

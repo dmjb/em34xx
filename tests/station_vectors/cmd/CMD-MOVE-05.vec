@@ -1,0 +1,17 @@
+vector CMD-MOVE-05
+title Move Data into the end of the buffer copies what fits, then raises 0A
+covers S-CMD-18
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 03 C1 C2 C3
+settle
+send 15 00 00 17 00 10 07 07 CA 06
+settle
+expect status 0A/0E
+send 05 04
+settle
+read 1C
+expect resp 00 06 00 10 07 D0
+read 15 07 CA 0A
+expect resp C1 C2 C3 00 00 00

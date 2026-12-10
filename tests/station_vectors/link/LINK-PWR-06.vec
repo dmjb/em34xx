@@ -1,0 +1,10 @@
+vector LINK-PWR-06
+title Before the first Set Mode, a load that starts with Set Mode runs in full
+covers S-LINK-3
+level 54G0010
+skip fake
+start power 0
+send 13 00 15 00 00 11 01 C1
+settle
+read 15 00 00 08
+expect resp C1

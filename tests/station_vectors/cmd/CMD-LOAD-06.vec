@@ -1,0 +1,18 @@
+vector CMD-LOAD-06
+title Loads are not busy: one poll after a load finds busy clear
+covers S-LINK-5
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 0B C1 C2 C3 C4 C5 C6 C7 C8 C9 C1 C2
+settle
+expect busy-polls 0 0
+send 15 00 00 17 00 20 12
+settle
+expect busy-polls 0 0
+send 05 40 08
+settle
+expect busy-polls 0 0
+send 15 00 00 07 00 40 17 00 10 06
+settle
+expect busy-polls 0 0

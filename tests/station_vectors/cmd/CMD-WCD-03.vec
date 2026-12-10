@@ -1,0 +1,14 @@
+vector CMD-WCD-03
+title Switching format keeps the buffer: a cell keeps its address, so it shows at another row and column
+covers S-CMD-20 S-DSP-6
+level 54G0010
+skip fake
+start online 0
+send 15 00 50 11 01 C2          # address 80: row 1, column 0 on 24x80
+settle
+send 05 40 08
+settle
+expect chars 0 80 C2
+send 05 40 00
+settle
+expect chars 1 0 C2

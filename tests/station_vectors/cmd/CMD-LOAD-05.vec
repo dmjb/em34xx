@@ -1,0 +1,15 @@
+vector CMD-LOAD-05
+title An invalid command ends its load: the commands before it ran, the rest is dropped
+covers S-CMD-1 S-CMD-22
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 01 C1 0E 15 00 05 11 01 C2
+settle
+expect status 08/0E
+send 05 04
+settle
+read 15 00 00 08
+expect resp C1
+read 15 00 05 08
+expect resp 00

@@ -1,0 +1,10 @@
+vector CMD-RD-03
+title Read Data with AC at the end of the buffer raises 0C; at the last cell it reads one byte
+covers S-CMD-16
+level 54G0010
+skip fake
+start online 0
+read 15 07 D0 18
+expect none
+poll
+expect status 0C/0E

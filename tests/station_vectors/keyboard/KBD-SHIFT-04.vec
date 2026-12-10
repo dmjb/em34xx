@@ -1,0 +1,20 @@
+vector KBD-SHIFT-04
+title With Shift held, an upper-row function key sends no shift codes of its own
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 12
+keys 100
+expect keys 57
+key tap 08
+keys 300
+expect keys 6F 31
+key tap 1C
+keys 300
+expect keys 11
+key up 12
+keys 300
+expect keys D7

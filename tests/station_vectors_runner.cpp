@@ -290,6 +290,7 @@ public:
             std::optional<TwinaxMessage> r = transact(TwinaxMessage{TwinaxFrame{0x10, addr}});
             if (r) {
                 first_ = *r;
+                first_ms_ = host_->now_ns / 1'000'000;
                 return true;
             }
             idle(500);
@@ -373,6 +374,7 @@ public:
     }
 
     std::optional<TwinaxMessage> first_;
+    uint64_t first_ms_ = 0;   // emulated time of the first answer
 
 private:
     void run_slice() {
@@ -567,7 +569,10 @@ private:
             addr_ = w.size() > 2 ? uint8_t(std::stoi(w[2])) : 0;
             std::string error;
             if (!st_.power_on(addr_, error)) return fatal(error);
-            if (auto* e = dynamic_cast<Emulated3487*>(&st_)) last_ = e->first_;
+            if (auto* e = dynamic_cast<Emulated3487*>(&st_)) {
+                last_ = e->first_;
+                note("first answer at " + std::to_string(e->first_ms_) + " ms");
+            }
             else last_ = st_.transact(TwinaxMessage{TwinaxFrame{0x10, addr_}});
             record("power-up poll", last_);
             if (w[1] == "online") {
@@ -756,6 +761,17 @@ private:
             }
             if (!match(w, 2, *last_, what == "frames", why))
                 fail(s, "response " + hex(*last_, true) + " does not match (" + why + ")");
+            return true;
+        }
+        if (what == "answer-ms") {   // expect answer-ms MIN MAX: when the station first answered after power-on
+            if (w.size() != 4) return fatal("expect answer-ms MIN MAX");
+            auto* e = dynamic_cast<Emulated3487*>(&st_);
+            if (!e) {
+                fail(s, "this station does not report its start-up time");
+                return true;
+            }
+            const uint64_t lo = std::stoull(w[2]), hi = std::stoull(w[3]);
+            if (e->first_ms_ < lo || e->first_ms_ > hi) fail(s, "first answer at " + std::to_string(e->first_ms_) + " ms");
             return true;
         }
         if (what == "keyboard") {   // expect keyboard set|typematic XX | mode CODE N

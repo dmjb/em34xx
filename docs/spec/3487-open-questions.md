@@ -34,9 +34,11 @@ with more vectors or with the IBM documents.
   (§2.10 of the spec).
 - `0D` loads the address counter with values unrelated to the buffer. Is
   that a search command whose result is not a buffer address, or a fault?
-- Some commands followed by two or more operand bytes leave the station
-  busy with no end seen in 100 polls: `0F`, `45`, `51`, `63`, `71`. Does a
-  real 3487 recover, and how?
+- An early scan recorded `0F`, `45`, `51`, `63` and `71`, followed by two
+  or more operand bytes, as leaving the station busy with no end seen in
+  100 polls. For `45` this did not repeat: CMD-45-01 sees `08` with the
+  operands it uses. The others are not re-checked. Under what conditions
+  does the busy state happen, and does a real 3487 recover?
 - A Write Data and Load Cursor count that runs past both the end of the
   load and the end of the queue: with the 16-byte queue it is an invalid
   command (CMD-Q-03); with the 64-byte queue a count running one byte past
@@ -112,3 +114,14 @@ with more vectors or with the IBM documents.
   different one. Bytes 32-34 and 50-53: what they hold, and why 50-53
   differ between the monochrome and the colour unit.
 - Model IDs of the paper-white and amber units, and of the 3488.
+
+## Answers to the implementation's questions (Dec 2026), still open
+
+- Move Data `16`: only `06` was probed out of range (CMD-MOVE-03 to -05).
+- Position `39` (right Alt) latches Alt for good on the reference
+  (KBD-RALT-01) because the station sets it make-only. Is that the real
+  unit, or an effect of the keyboard model?
+- What `45` does with one operand: nothing visible was seen.
+- The keystroke queue (7 codes) was measured with keys 30 ms apart and
+  the line silent. Is the limit the same when the controller polls without
+  acknowledging?

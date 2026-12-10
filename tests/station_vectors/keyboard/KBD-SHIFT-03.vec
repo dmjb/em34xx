@@ -1,0 +1,22 @@
+vector KBD-SHIFT-03
+title After an upper-row function key, D7 comes just before the next key
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 08
+keys 300
+expect keys 6F 57 31
+keys 1500
+expect keys none
+key tap 1C
+keys 300
+expect keys D7 11
+key tap 08
+keys 300
+expect keys 6F 57 31
+key tap 07
+keys 300
+expect keys D7 6F 31

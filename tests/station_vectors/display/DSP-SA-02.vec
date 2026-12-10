@@ -1,0 +1,11 @@
+vector DSP-SA-02
+title The system available symbol appears after Set Mode
+covers S-DSP-8
+level 54G0010
+skip fake
+start power 0
+expect statusline 0 40
+send 13 00
+settle
+wait 600
+expect statusline 0 01

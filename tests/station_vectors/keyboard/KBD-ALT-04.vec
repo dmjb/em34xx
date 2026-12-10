@@ -1,0 +1,16 @@
+vector KBD-ALT-04
+title Alt with F1 starts a local function that takes the keys after it
+covers S-KBD-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 07
+key up 19
+keys 500
+expect keys none
+key tap 1C
+keys 300
+expect keys none

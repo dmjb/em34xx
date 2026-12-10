@@ -1,0 +1,26 @@
+vector KBD-QUEUE-02
+title 8 keys pressed while the controller is not acknowledging
+covers S-KBD-7
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 1C
+quiet 30
+key tap 32
+quiet 30
+key tap 21
+quiet 30
+key tap 23
+quiet 30
+key tap 2B
+quiet 30
+key tap 34
+quiet 30
+key tap 33
+quiet 30
+key tap 3B
+quiet 30
+keys 2000
+expect keys 11 05 03 13 14 15 FF

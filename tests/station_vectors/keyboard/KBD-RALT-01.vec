@@ -1,0 +1,19 @@
+vector KBD-RALT-01
+title Once position 39 has been pressed, every later key is sent with the Alt prefix
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 39
+keys 100
+expect keys none
+key tap 1C
+keys 200
+expect keys 6F 11
+key tap 39
+keys 100
+key tap 1C
+keys 200
+expect keys 6F 11

@@ -1,0 +1,18 @@
+vector CMD-MOVE-03
+title Move Data with CR below AC moves backwards: from AC down to CR, into RC downwards
+covers S-CMD-18
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 0B C1 C2 C3 C4 C5 C6 C7 C8 C9 D1 D2
+settle
+send 15 00 10 11 03 E1 E2 E3
+settle
+send 15 00 10 17 00 05 07 01 00 06
+settle
+poll
+expect status 00/0E
+read 1C
+expect resp 00 04 00 05 00 F4
+read 15 00 F4 0A
+expect resp 00 C6 C7 C8 C9 D1 D2 00 00 00 00 00 E1 *

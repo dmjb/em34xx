@@ -1,0 +1,11 @@
+vector DSP-ATTR-06
+title The own cell of an attribute is drawn normal: blank, no underline or reverse
+covers S-DSP-2
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 04 24 C1 21 C2
+settle
+expect look 0 0 normal
+expect look 0 2 normal
+expect look 0 1 underline

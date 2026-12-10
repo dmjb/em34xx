@@ -1,0 +1,9 @@
+vector CMD-MOVE-04
+title Move Data from past the end of the buffer raises 0C
+covers S-CMD-18
+level 54G0010
+skip fake
+start online 0
+send 15 07 C0 17 07 D5 07 00 00 06
+settle
+expect status 0C/0E

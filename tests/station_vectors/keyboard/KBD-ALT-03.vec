@@ -1,0 +1,149 @@
+vector KBD-ALT-03
+title Alt with a function key: five are kept, the others send 6F 51
+covers S-KBD-4 S-KBD-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 0F
+keys 200
+expect keys none
+key up 19
+keys 200
+key down 19
+key tap 17
+keys 200
+expect keys none
+key up 19
+keys 200
+key down 19
+key tap 1F
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 27
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 2F
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 37
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 3F
+keys 200
+expect keys none
+key up 19
+keys 200
+key down 19
+key tap 47
+keys 200
+expect keys none
+key up 19
+keys 200
+key down 19
+key tap 4F
+keys 200
+expect keys none
+key up 19
+keys 200
+key down 19
+key tap 56
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 5E
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 08
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 10
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 18
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 20
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 28
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 30
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 38
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 40
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 48
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 50
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 57
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key down 19
+key tap 5F
+keys 200
+expect keys 6F 51
+key up 19
+keys 200
+key tap 1C
+keys 200
+expect keys 11

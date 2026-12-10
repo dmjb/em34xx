@@ -1,0 +1,22 @@
+vector CMD-45-01
+title Command 45 is accepted with no operand or one; with two or more it raises 08
+covers S-CMD-26
+level 54G0010
+skip fake
+start online 0
+send 45
+settle
+poll
+expect status 00/0E
+send 45 01
+settle
+poll
+expect status 00/0E
+send 45 FF
+settle
+poll
+expect status 00/0E
+send 45 80 01
+settle
+poll
+expect status 08/0E

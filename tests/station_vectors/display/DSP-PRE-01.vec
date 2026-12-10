@@ -1,0 +1,11 @@
+vector DSP-PRE-01
+title Before the first Set Mode the screen is blank, with the cursor at row 1, column 80
+covers S-DSP-11
+level 54G0010
+skip fake
+start power 0
+expect chars 0 0 40 40 40 40 40 40 40 40
+expect cursor 0 79
+expect cursor-shown yes
+expect statusline 0 40
+expect statusline 76 F1 61 F8 F0

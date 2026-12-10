@@ -1,0 +1,10 @@
+vector CMD-RD-04
+title Read Data from the last cell reads one byte, then latches 02
+covers S-CMD-16
+level 54G0010
+skip fake
+start online 0
+read 15 07 CF 18
+expect resp 00
+poll
+expect status 02/0E

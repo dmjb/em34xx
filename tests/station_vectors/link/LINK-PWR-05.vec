@@ -1,0 +1,7 @@
+vector LINK-PWR-05
+title The station first answers about 12 s after power-on
+covers S-LINK-3
+level 54G0010
+skip fake
+start power 0
+expect answer-ms 11000 13000

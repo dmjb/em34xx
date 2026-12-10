@@ -202,13 +202,19 @@ last carries the station's own address; the last carries 7.
 **S-LINK-3** From power-on, and after a Reset (S-CMD-24):
 - the station answers every poll (with or without acknowledge or
   reset-LPE) with status `0E`, the power-on exception, in one frame;
-- it drops every other message;
+- it drops every other message, except a load whose first command is Set
+  Mode: that load runs in full. A load with Set Mode later in it is dropped
+  whole, Set Mode too;
 - Write Control Data does not reset this exception;
 - Set Mode (S-CMD-19) ends this state, and the status is then `00`;
 - the buffer is all `00` and AC, RC and CR are 0;
 - a later Set Mode changes neither the buffer nor the counters.
 
-*observed* LINK-PWR-01 to LINK-PWR-04, CMD-RD-02; *documented* for the
+The station first answers about 12 s after power-on (11 to 13 s in the
+vector; polls 500 ms apart). After a Reset it is silent for about 9 s
+(S-CMD-24).
+
+*observed* LINK-PWR-01 to LINK-PWR-07, CMD-RD-02; *documented* for the
 power-on exception: PAI 2.4.3, p.75, as cited in docs/twinax-bridge.md.
 
 ### 1.4 The status byte
@@ -221,8 +227,16 @@ the one before (link model). *observed* LINK-STAT-01. The other bits:
 - the response level (S-LINK-6).
 
 **S-LINK-5** The station answers busy while it is preparing a long read. A
-controller must settle before an Activate. *observed* LINK-BUSY-01 (link
-model for the number of busy polls).
+controller must settle before an Activate. Loads are not busy: the first
+poll after a load, a clear, a move or a format switch finds busy clear.
+*observed* LINK-BUSY-01, CMD-LOAD-06 (link model for the number of busy
+polls).
+
+**S-LINK-8** Line timing is not observed: the vectors work a message at a
+time. *hypothesis* (link model): 1 Mbit/s; a message takes about 8 bit
+times of preamble plus 16 bit times a frame; the station starts its
+response 45 µs after the controller's message ends. *documented*: the line
+runs at 1 Mbit/s (PAI, as cited in docs/twinax-bridge.md).
 
 ### 1.5 Keystrokes and the response level
 
@@ -268,7 +282,9 @@ with one is an open question.
 **S-CMD-1** A load is executed command by command, in order. A command's
 operands must be in the same message: a message ends any command left
 incomplete, and the next message starts a new load (its first byte is read
-as a command). *observed* CMD-LOAD-01, CMD-LOAD-02.
+as a command). A command that raises an exception ends its load: the
+commands before it have run, the ones after it do not. *observed*
+CMD-LOAD-01, CMD-LOAD-02, CMD-LOAD-05.
 
 **S-CMD-2** End of Queue (`62`) ends a load; the bytes after it in the same
 message are not executed. *observed* CMD-LOAD-03.
@@ -352,7 +368,9 @@ the buffer size without an exception. With AC at or past the end it raises
 **S-CMD-16** Read Data (`18`) returns the bytes from AC to the end of the
 buffer and leaves AC at the buffer size. The station is busy for a few
 polls before the data is ready (link model). Once the data is sent,
-exception `02` is latched. *observed* CMD-RD-01, CMD-RD-02.
+exception `02` is latched. With AC at the last cell it returns that one
+byte; with AC at or past the end it returns nothing and raises `0C`.
+*observed* CMD-RD-01 to CMD-RD-04.
 
 ### 2.5 Clearing and moving
 
@@ -367,8 +385,16 @@ move repeats the source).
 - `06` copies from AC to RC.
 - `16` copies from RC to AC.
 - Afterwards AC is CR + 1 and RC is its old value + L; CR does not change.
+- If CR is below AC, the move runs backwards: L = AC - CR + 1 bytes, from
+  AC down to CR, each into RC and downwards. Afterwards AC is CR - 1 and RC
+  is its old value - L. No exception.
+- If the source runs past the end of the buffer, it raises `0C`.
+- If the target runs past the end, it copies the bytes that fit, then
+  raises `0A`; AC and RC are left one past the last byte copied.
 
-*observed* CMD-MOVE-01, CMD-MOVE-02. *hypothesis*: their PAI names.
+*observed* CMD-MOVE-01 to CMD-MOVE-05 (all with `06`). *hypothesis*: that
+`16` behaves the same way with source and target exchanged, and their PAI
+names.
 
 ### 2.6 Mode and control
 
@@ -453,6 +479,10 @@ Hypotheses from the scan:
 - `1A` and `7A` are preactivate writes, like `1E`;
 - `45` and `51` are the indicator writes of S-DSP (§3).
 
+**S-CMD-26** Command `45` is accepted alone or with one operand byte; no
+effect on the screen or status line was seen with `45 FF`. With two or more
+operand bytes it raises `08`. *observed* CMD-45-01.
+
 ## 3. Display
 
 What the screen shows is observed through em34xx's model of the display
@@ -473,7 +503,8 @@ screen expectation (§0.4).
   next attribute;
 - cells before the first attribute of the buffer are drawn normal.
 
-*observed* DSP-ATTR-01, DSP-ATTR-04, DSP-ATTR-05. *hypothesis*: whether the
+The attribute's own cell is drawn normal: no underline, reverse or other
+effect. *observed* DSP-ATTR-01, DSP-ATTR-04, DSP-ATTR-05, DSP-ATTR-06. *hypothesis*: whether the
 look wraps from the last cell to the first.
 
 **S-DSP-3** The attribute bits, of the attribute `20 + bits`:
@@ -607,8 +638,10 @@ shows blank; `CA` (soft hyphen) shows as a hyphen. *observed* DSP-CS-01.
 
 **S-DSP-6** The screen shows 24 rows of 80 columns, or 27 rows of 132 after
 WCD byte 2 bit `08` (S-CMD-20). In each format the buffer has one row more
-than the screen shows; what that row is for is an open question. *observed*
-DSP-WIDE-01, CMD-WCD-01.
+than the screen shows; what that row is for is an open question. Switching
+format keeps the buffer: each cell keeps its address, so it shows at the
+row and column that address has in the new format. *observed*
+DSP-WIDE-01, CMD-WCD-01, CMD-WCD-03.
 
 **S-DSP-7** The cursor is shown at the cursor address (CR). WCD byte 1 bit
 `80` hides it. *observed* DSP-CUR-01, DSP-CUR-02. Its shape (block or
@@ -630,6 +663,10 @@ observable through the display model: open questions.
 The cursor position is not shown while WCD hides the cursor. *observed*
 DSP-CUR-01, DSP-CUR-02, DSP-IND-01, DSP-SA-01, LINK-TMO-02.
 
+The system available symbol appears after the first Set Mode, within the
+refresh time (S-DSP-1), and stays until the controller is lost (S-LINK-7).
+*observed* DSP-SA-01, DSP-SA-02, LINK-TMO-02.
+
 **S-DSP-9** The indicators command (`51 b`) sets the indicators: bit `80`
 message waiting, `08` insert, `02` input inhibited (S-DSP-8). *observed*
 DSP-IND-01; *documented* for the bits: PAI 2.4.16.1, as cited in
@@ -641,6 +678,12 @@ docs/twinax-bridge.md. *hypothesis*: the other bits.
 keyboard clicker off. *hypothesis*: the reference board model does not yet
 produce sound, so neither could be observed (open questions). The bit
 names are those em34xx's controller uses (`src/host/twinax/wsc/device_commands.hpp`).
+
+### 3.5 Before Set Mode
+
+**S-DSP-11** Before the first Set Mode (after power-on or a Reset) the
+screen is blank, the cursor is shown at row 1, column 80 and the status
+line shows only its position, "1/80". *observed* DSP-PRE-01.
 
 ## 4. Keyboard
 
@@ -752,13 +795,31 @@ KBD-122-01 to KBD-122-07.
   controller keeps the lock. *observed* KBD-SHIFT-02, KBD-122-01.
 - Alt (`19`, `39`) sends nothing itself. A key pressed with Alt sends `6F`
   followed by its code. *observed* KBD-ALT-01.
+- With Alt, function keys F2, F3, F8, F9 and F10 (`0F 17 3F 47 4F`) send
+  nothing and leave no mode behind; F1 (`07`) starts a local function
+  (§5) that takes the keys after it; every other function key, upper row
+  included, sends `6F 51`, whichever key it is. *observed* KBD-ALT-03,
+  KBD-ALT-04.
+- Position `39` is set make-only (S-KBD-5), so the station sees its press
+  but never its release: once it has been pressed, every later key is sent
+  with the `6F` prefix, and pressing `39` or `19` again does not end that.
+  *observed* KBD-RALT-01. *hypothesis*: that this is what a real unit
+  does; it may be an effect of the keyboard model (open questions).
 - The function keys send `6F` followed by `31`-`3C`. Those in the upper row
   (F13-F24) send `6F 57 3x`: the station puts itself in upper shift for the
-  controller. The matching `D7` is not sent when the key is released; it
-  comes before a later key. Delete (`6D`) does the same, giving `57 6C`;
-  Insert (`65`) sends `6C` alone. *observed* KBD-122-SH-*, KBD-122-01 to
-  KBD-122-07.
-  *hypothesis*: when exactly the `D7` follows.
+  controller. The matching `D7` is not sent when the key is released, nor
+  after a time (not within 1.8 s); it comes just before the next key's
+  codes. With Shift held, an upper-row key sends `6F 3x` alone (the
+  controller is already in upper shift) and no `D7` follows. Delete (`6D`)
+  does the same, giving `57 6C`; Insert (`65`) sends `6C` alone. *observed*
+  KBD-122-SH-*, KBD-122-01 to KBD-122-07, KBD-SHIFT-03, KBD-SHIFT-04.
+
+**S-KBD-7** The station holds key codes until the controller acknowledges
+them: up to 7. When an 8th arrives, the 7th held code is replaced by `FF`
+(overrun) and further keys are lost. Keys pressed before the first Set
+Mode are dropped. *observed* KBD-QUEUE-01 to KBD-QUEUE-03 (keys 30 ms apart,
+the controller silent meanwhile). *documented*: `FF` means keyboard
+overrun (PAI 2.4.3, as cited in docs/keyboard.md).
 
 ### 4.3 How the station sets the keyboard up
 

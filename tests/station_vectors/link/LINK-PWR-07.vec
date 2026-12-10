@@ -1,0 +1,13 @@
+vector LINK-PWR-07
+title Before the first Set Mode, a load that does not start with Set Mode is dropped, Set Mode in it too
+covers S-LINK-3
+level 54G0010
+skip fake
+start power 0
+send 15 00 00 11 01 C1 13 00
+poll
+expect frames 0E/7
+send 13 00
+settle
+read 15 00 00 08
+expect resp 00
