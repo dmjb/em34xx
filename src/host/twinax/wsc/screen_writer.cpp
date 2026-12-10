@@ -32,7 +32,8 @@ uint8_t wcd_byte1_for(const ScreenState& shadow) {
 }
 
 uint8_t wcd_byte2_for(const ScreenState& shadow, const FlushOptions& opt) {
-    return uint8_t(opt.wcd_byte2_base | (shadow.cols == 132 ? wcd::B2Wide : 0));
+    return uint8_t(opt.wcd_byte2_base | (shadow.cols == 132 ? wcd::B2Wide : 0) |
+                   (opt.text_symbols && shadow.text_symbols ? wcd::B2TextSymbols | wcd::B2SymbolsFullScreen : 0));
 }
 
 std::vector<Step> plan_flush(const ScreenState& shadow, const DeviceMirror& mirror, bool alarm,

@@ -175,7 +175,7 @@ Absent --any response--> PowerOn --Set Mode--> Identify --reads--> Init --> Onli
 | Absent | a poll every 500 ms |
 | PowerOn | Set Mode (fill 0). Before it, the station answers polls with one frame, status `0E` = power-on exception, and runs no other command [doc PAI 2.4.3, p.75] |
 | Identify | for each read: queue the read command, poll until not busy and no exception, then Activate Read [doc PAI p.76]. Read Device ID (base), then for displays: model ID (`8C`), keyboard ID (`2C`), extended ID (`88`), Read Info (`0B 80`). A read the station refuses (exception) is skipped after an exception-reset WCD |
-| Init | WCD (format), then Clear, input inhibited, cursor home; the session is told the device is ready |
+| Init | WCD (format), then Clear, input inhibited, cursor home; the session is told the device is ready. Later WCDs also carry the text assist symbol bits (byte 2 `04` and `10`) while the session is in WP mode, for a station whose Read Info reports text symbols (docs/tn5250.md) |
 | Online | one step at a time: queue load, poll until not busy, Activate Write if needed, poll again. Otherwise an idle poll every 25 ms |
 | Recover | WCD with reset-exception, or a reset-LPE poll; then the mirror is marked unknown and repainted |
 

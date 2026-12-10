@@ -77,7 +77,9 @@ constexpr uint8_t ClickerOff = 0x02;
 constexpr uint8_t Alarm = 0x01;
 
 constexpr uint8_t B2DeviceAddressing = 0x40;   // 3477: E0h addresses "Both"
+constexpr uint8_t B2SymbolsFullScreen = 0x10;  // text assist symbols on the whole screen, not only under the cursor [doc PAI fig. 115 bit 10]
 constexpr uint8_t B2Wide = 0x08;               // 27x132
+constexpr uint8_t B2TextSymbols = 0x04;        // show text assist symbols [doc PAI fig. 115 bit 12]
 constexpr uint8_t B2Queue64 = 0x02;            // 3477: 64-byte command queue
 constexpr uint8_t B2MessageLine = 0x01;
 } // namespace wcd

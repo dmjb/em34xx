@@ -172,6 +172,24 @@ TEST_CASE("queue loads and message framing") {
     CHECK(QueueLoad().write_control(0x00, 0x0A).bytes() == std::vector<uint8_t>{0x05, 0x40, 0x0A});
 }
 
+TEST_CASE("WCD byte 2: text assist symbols on the whole screen, only for a station that has them") {
+    ScreenState s;
+    FlushOptions o;
+    CHECK(wcd_byte2_for(s, o) == 0x00);
+    s.text_symbols = true;
+    CHECK(wcd_byte2_for(s, o) == 0x00);   // the station did not report them
+    o.text_symbols = true;
+    CHECK(wcd_byte2_for(s, o) == 0x14);
+    s.text_symbols = false;
+    CHECK(wcd_byte2_for(s, o) == 0x00);
+    // Read Info: monitor characteristics byte 50, bit 3.
+    StationIdentity id;
+    id.vpd.assign(64, 0);
+    CHECK_FALSE(id.text_symbols());
+    id.vpd[50] = 0x10;
+    CHECK(id.text_symbols());
+}
+
 TEST_CASE("flush planner: short runs as WDLC, long runs as Write Data") {
     ScreenState s;
     s.cells.assign(1920, 0);

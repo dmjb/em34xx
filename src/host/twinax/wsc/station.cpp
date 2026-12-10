@@ -24,6 +24,10 @@ bool StationIdentity::is_3477() const {
     return vpd.size() >= 4 && vpd[0] == 0xF3 && vpd[1] == 0xF4 && vpd[2] == 0xF7 && vpd[3] == 0xF7;
 }
 
+// Read Info: the monitor characteristics follow 50 bytes of identification;
+// bit 3 of the first is text symbols [doc PAI 16.1.4].
+bool StationIdentity::text_symbols() const { return vpd.size() >= 52 && (vpd[50] & 0x10); }
+
 bool StationIdentity::colour() const { return model_id == 0x50; }
 
 // The 3477 supports 27x132 on every model [doc PAI 16.0]; the 3197 only on
@@ -458,6 +462,7 @@ FlushOptions Station::flush_options() const {
         o.wcd_byte2_base = wcd::B2Queue64;
         o.has_3477_indicators = true;
     }
+    o.text_symbols = id_.text_symbols();
     return o;
 }
 

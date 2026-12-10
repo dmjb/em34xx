@@ -36,6 +36,7 @@ struct StationIdentity {
     bool is_3477() const;         // VPD starts with EBCDIC "3477"
     bool colour() const;          // model ID 50
     bool wide_capable() const;    // 27x132 presentation space
+    bool text_symbols() const;    // VPD monitor characteristics: text symbols
     bool enhanced_keyboard() const { return has_keyboard_id && (keyboard_id & 0x80); }
     std::string describe() const;
 };
@@ -59,6 +60,7 @@ struct ScreenState {
                                   // 40 layer 100, 10 type-ahead (3477 only)
     bool cursor_blink = false;
     bool clicker = true;
+    bool text_symbols = false;    // show text assist symbols on the whole screen
 };
 
 // A keystroke after scan-code translation (keyboard_map.hpp).

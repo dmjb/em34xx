@@ -351,6 +351,7 @@ Indicators Engine::indicators() const {
     i.error = error_;
     i.error_code = error_code_;
     i.clicker = !locked_ && error_ == ErrorState::None;
+    i.text_symbols = wp_.active;
     return i;
 }
 
@@ -1441,10 +1442,13 @@ std::vector<uint8_t> Engine::query_reply() const {
     // no extended attributes, enhanced interface, DBCS or graphics.
     r.push_back(0x3B);
     r.push_back(uint8_t(0x10 | (opt_.wide ? 0x20 : 0) | (opt_.color ? 0x01 : 0)));
-    // Byte 2 bits 2-4 B'001': single language Office Editor/Text support,
-    // when text support is on (FR 15-135). Text symbols (bit 0) are not
-    // claimed: the controller does not paint them yet.
-    r.push_back(opt_.text_support ? 0x08 : 0x00);
+    // Byte 2, when text support is on (FR 15-135): bit 0, text symbols, and
+    // bits 2-4 B'001', single language Office Editor/Text support. The
+    // symbols are claimed whatever the station: the session answers before
+    // the station is known, and one without them shows the cells blank
+    // [design; observed on the 3477: they are drawn once the WCD turns them
+    // on, blank otherwise].
+    r.push_back(opt_.text_support ? 0x88 : 0x00);
     r.insert(r.end(), {0x00, 0x01});            // bytes 3, 4
     r.insert(r.end(), 17, 0x00);
     return r;

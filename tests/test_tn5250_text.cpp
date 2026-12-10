@@ -364,13 +364,13 @@ TEST_CASE("typing in WP mode: only on a line the host wrote and did not protect"
     CHECK(h.row(3) == "locked");
 }
 
-TEST_CASE("text support on: the Query Reply claims single language Office Editor/Text support") {
+TEST_CASE("text support on: the Query Reply claims text symbols and single language Office Editor/Text support") {
     Host h(with_text());
     h.write(wsf({sf(0x70, {0x00})}));
     const Bytes q = h.take().data;
     // The capabilities start 49 bytes in (cursor, AID, LL, D9 70 80, 41 more): byte 2.
     REQUIRE(q.size() > 51);
-    CHECK(q[51] == 0x08);
+    CHECK(q[51] == 0x88);
     Host off;
     off.write(wsf({sf(0x70, {0x00})}));
     CHECK(off.take().data[51] == 0x00);
@@ -463,4 +463,13 @@ TEST_CASE("no scale row, no scale line") {
     h.write(wsf({sf(0x34, {0x00, 0x00, 0x89}), scale_lines({{0x00, 0x01, 2, 0x01}})}));
     REQUIRE(h.out.empty());
     for (int r = 0; r < 24; ++r) CHECK(h.row(r).empty());
+}
+
+TEST_CASE("text assist symbols are shown in WP mode, not in DP mode") {
+    Host h(with_text());
+    CHECK_FALSE(h.e.indicators().text_symbols);
+    h.write(wsf({text_format()}));
+    CHECK(h.e.indicators().text_symbols);
+    h.write({0x04, 0x40});   // Clear Unit leaves WP mode
+    CHECK_FALSE(h.e.indicators().text_symbols);
 }

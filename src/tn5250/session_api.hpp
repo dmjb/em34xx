@@ -108,6 +108,11 @@ struct Indicators {
     // Keyboard clicker (FR 16.1): on in normal unlocked state, off when
     // locked or in an error state.
     bool clicker = false;
+    // Text assist symbols (PAI 12.4.8: carrier return, required carrier
+    // return, page end ...) shown over the whole screen. On in WP mode, off
+    // in DP mode [hypothesis: FR says nothing of when the 5494 turns them
+    // on; the OfficeVision/400 DP editor draws those codes itself].
+    bool text_symbols = false;
     // Type-ahead (FR 16.3.1) is not implemented; keys typed while locked
     // are ignored, so this stays false. TODO(type-ahead): buffer keys while
     // locked and drive the 3477 Type-Ahead indicator from it.

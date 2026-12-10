@@ -31,6 +31,7 @@ void Tn5250DisplayAdapter::screen_snapshot(ScreenState& out) const {
     out.indicators_3477 = 0;
     out.cursor_blink = snap.indicators.cursor_blink;
     out.clicker = snap.indicators.clicker;   // off when locked or in error (FR 16.1.2, 16.1.5)
+    out.text_symbols = snap.indicators.text_symbols;
 }
 
 void Tn5250DisplayAdapter::operator_action(const OperatorAction& a) {
