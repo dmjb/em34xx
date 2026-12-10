@@ -144,3 +144,11 @@ with more vectors or with the IBM documents.
 - Other operator error codes and their meanings.
 - Whether the sessions keep answering polls while Online Setup is shown,
   and what the controller sees when an offline setting is changed.
+- Auto dim: with the default delay (10 minutes) the reference dims after
+  about 6 minutes of emulated time (LOC-DIM-02, LOC-DIM-03). Is the board
+  model's timer slow or fast, or does the firmware count differently? The
+  other delays (5, 20) were not measured.
+- The print prompt: what Print, and keys other than letters and Enter, do
+  at the prompt.
+- Whether losing the controller on one session of two leaves the other on
+  line (S-LOC-3).

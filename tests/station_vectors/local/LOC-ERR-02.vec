@@ -1,0 +1,17 @@
+vector LOC-ERR-02
+title Alt alone clears an operator error code and sends nothing
+covers S-LOC-7
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 11
+key up 19
+keys 300
+expect statusline 28 F9 F0 F1 F5
+key tap 19
+keys 300
+expect keys none
+expect statusline 28 40 40 40 40

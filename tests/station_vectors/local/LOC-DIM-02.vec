@@ -1,0 +1,12 @@
+vector LOC-DIM-02
+title Auto dim (default): a key 360 s after the last one is still sent
+covers S-LOC-2
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+wait 360000
+key tap 1C
+keys 500
+expect keys 11

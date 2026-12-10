@@ -939,7 +939,7 @@ Online settings:
 | Cursor blink | yes, **no** | not observable through the display model |
 | Row/column indicator | **on**, off | off: the cursor position is not shown on the status line (S-DSP-8). *observed* LOC-ROWCOL-01 |
 | Rule line: style, intensified, follows cursor | **horizontal**, vertical, cross; yes, **no**; **yes**, no | the ruler of the Rule key (S-LOC-6). Not observable through the display model |
-| Auto dim, delay | **yes**, no; 5, **10**, 20 minutes | after the delay without a key the screen goes dark; the key that brings it back is not sent. *observed* LOC-DIM-01; the dark screen on the rendered screen |
+| Auto dim, delay | **yes**, no; 5, **10**, 20 minutes | after the delay without a key the screen goes dark; the key that brings it back is not sent. The time runs from the last key. With the default, the reference dims between 360 and 365 s of emulated time after the last key, not 600 (open questions). *observed* LOC-DIM-01 to LOC-DIM-04; the dark screen on the rendered screen |
 | Extended display | **off**, PS, ECB1, ECB2 | no identification answer changes. *observed* LOC-EXT-01. Otherwise not observed |
 | Split screen format, reverse image | | offered only in other modes or units. Not observed |
 | Lines per inch | 3, 4, **6**, 8 | the line spacing of local prints (S-LOC-8). *observed* LOC-PRT-01, LOC-PRT-03 |
@@ -969,9 +969,12 @@ LOC-REC-01.
 Each display address is a complete display station as §1-§4 and §6
 describe it, with its own buffer, counters, exception, Set Mode and
 keystroke queue: both answer power-on status at first, and both give model
-ID `24`. Only one display session is on the screen at a time; the keyboard
+ID `24`. Reset (S-CMD-24) restarts only the session it is sent to; the
+other keeps its buffer and stays on line. Only one display session is on the screen at a time; the keyboard
 belongs to the session on the screen, and keys never go to the other one.
-*observed* LOC-MODE-01, LOC-MODE-02, LOC-MODE-04.
+*observed* LOC-MODE-01, LOC-MODE-02, LOC-MODE-04, LOC-MODE-05.
+*hypothesis*: that losing the controller on one session (S-LINK-7)
+likewise leaves the other one alone.
 
 **S-LOC-5** In the two-display modes, Jump (Alt with `6F`) shows the other
 session and gives it the keyboard. Column 1 of the status line shows `2`
@@ -984,9 +987,13 @@ while the second session is on the screen. The system available symbol
 
 **S-LOC-6** What the kept keys (S-KBD-6) do:
 - **Setup** (`01`): Online Setup (S-LOC-1).
-- **Print** (`03`): with the print key setting at local, a prompt on the
-  status line; Enter then prints the screen on the printer port (S-LOC-8).
-  At system it is sent instead (S-LOC-2).
+- **Print** (`03`): with the print key setting at local, a prompt from
+  column 0 of the status line: it names the print (of the screen), and to
+  the right it says that Enter prints and Print leaves. Enter then prints
+  the screen on the printer port (S-LOC-8). A letter key at the prompt is
+  not sent, prints nothing and leaves the prompt up. At system, Print is
+  sent instead (S-LOC-2). *observed* LOC-PRT-01, LOC-PRT-05; the prompt's
+  content on the rendered screen.
 - **Record** (`09`), then a function key (F1-F12): records into that key.
   The status line shows that recording is on, the room left (1500 at
   first) and the key. The keys typed meanwhile still go to the
@@ -994,8 +1001,11 @@ while the second session is on the screen. The system available symbol
   function key after Record is refused with code 9003. *observed*
   LOC-REC-01 (F1), LOC-REC-02. *hypothesis*: F2-F12 alike (the status
   line shows twelve places).
+- While recording, Play does not play: the function key after it is sent
+  (and recorded) as itself. *observed* LOC-REC-04.
 - **Play** (`0A`), then a function key: sends that key's recording to the
-  controller, as if typed. *observed* LOC-REC-01.
+  controller, as if typed. Play followed by any other key gives 9003.
+  *observed* LOC-REC-01, LOC-REC-03.
 - **Alt with F1**: the calculator, on the status line, until Alt with F1
   again (S-KBD-4). How it calculates is not specified (open questions).
 - **Rule** (`62`): nothing is sent (S-KBD-6). *hypothesis*: it switches a
@@ -1007,7 +1017,7 @@ while the second session is on the screen. The system available symbol
 
 **S-LOC-7** Operator error codes: a four-digit number at columns 28-31 of
 the status line. The next key clears it and is then handled as usual (sent
-to the controller, if it is sent at all). Seen so far:
+to the controller, if it is sent at all); Alt alone also clears it. Seen so far:
 
 | Code | When |
 | --- | --- |
@@ -1016,8 +1026,8 @@ to the controller, if it is sent at all). Seen so far:
 | 9030 | Jump with only one display session |
 | 9032 | Alt with `67` (change screen format) |
 
-*observed* LOC-ERR-01, LOC-REC-02. *hypothesis*: the meanings; other codes
-exist.
+*observed* LOC-ERR-01, LOC-ERR-02, LOC-REC-02, LOC-REC-03. *hypothesis*:
+the meanings; other codes exist.
 
 ### 5.4 The printer port
 

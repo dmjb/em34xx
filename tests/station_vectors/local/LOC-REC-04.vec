@@ -1,0 +1,33 @@
+vector LOC-REC-04
+title Play while recording does not play: the function key is sent and recorded
+covers S-LOC-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 09
+wait 300
+key tap 07                      # record into F1
+wait 300
+key tap 1C
+keys 300
+expect keys 11
+key tap 09                      # end
+keys 300
+key tap 09
+wait 300
+key tap 0F                      # record into F2
+wait 300
+key tap 0A                      # Play ...
+wait 300
+key tap 07                      # ... F1: sent as F1 instead
+keys 2000
+expect keys 6F 31
+key tap 09                      # end
+keys 300
+key tap 0A
+wait 300
+key tap 0F                      # Play F2
+keys 2000
+expect keys 6F 31

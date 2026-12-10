@@ -1,0 +1,171 @@
+vector LOC-MODE-05
+title Reset restarts only the session it is sent to
+covers S-LOC-3 S-CMD-24
+level 54G0010
+skip fake
+setting terminal-mode two-displays
+setting display-address-2 1
+start online 0
+send 15 00 00 11 01 C1
+settle
+address 1
+await 30
+send 13 00
+settle
+send 02                         # Reset the second session
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+address 0
+poll
+quiet 400
+address 1
+poll
+expect frames 0E/1E/7           # the second session restarted
+address 0
+read 15 00 00 08
+expect resp C1                  # the first one did not

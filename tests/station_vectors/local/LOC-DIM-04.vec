@@ -1,0 +1,16 @@
+vector LOC-DIM-04
+title The auto dim time runs from the last key
+covers S-LOC-2
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+wait 200000
+key tap 1C
+keys 300
+expect keys 11
+wait 200000                     # 400 s from power-on, 200 s from the key
+key tap 32
+keys 500
+expect keys 05

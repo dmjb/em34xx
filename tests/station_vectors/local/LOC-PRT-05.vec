@@ -1,0 +1,18 @@
+vector LOC-PRT-05
+title At the print prompt a letter key is not sent and prints nothing
+covers S-LOC-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+expect printed reset
+keys 100
+key tap 03
+wait 800
+expect statusline 0 !40
+key tap 1C
+keys 800
+expect keys none
+expect statusline 0 !40
+wait 5000
+expect printed none

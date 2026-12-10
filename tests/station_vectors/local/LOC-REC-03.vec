@@ -1,0 +1,14 @@
+vector LOC-REC-03
+title Play followed by a key that is not a function key gives 9003
+covers S-LOC-6 S-LOC-7
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 0A
+wait 300
+key tap 1C
+keys 500
+expect keys none
+expect statusline 28 F9 F0 F0 F3
