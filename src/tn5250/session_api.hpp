@@ -293,6 +293,9 @@ public:
     virtual KeyResult key_data(uint8_t ebcdic) = 0;
     virtual KeyResult key_function(Key key) = 0;
     virtual KeyResult key_aid(Aid aid) = 0;
+    // A character key pressed after Cmd (or with Alt on a keyboard without
+    // Cmd). Outside WP mode it is the character itself.
+    virtual KeyResult key_command(uint8_t ebcdic) { return key_data(ebcdic); }
 
     // --- host replies ---
     // The engine produces inbound records (AID replies, query replies,

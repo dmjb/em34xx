@@ -39,7 +39,8 @@ void Tn5250DisplayAdapter::operator_action(const OperatorAction& a) {
     using tn5250::Key;
     switch (a.kind) {
     case K::Character:
-        session_.key_data(a.ebcdic);
+        if (a.alt) session_.key_command(a.ebcdic);
+        else session_.key_data(a.ebcdic);
         return;
     case K::Aid:
         if (a.aid == uint8_t(tn5250::Aid::Help)) session_.key_function(Key::Help);   // error help in error state

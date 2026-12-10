@@ -6,6 +6,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+
 using namespace tn5250_test;
 
 namespace {
@@ -472,4 +474,156 @@ TEST_CASE("text assist symbols are shown in WP mode, not in DP mode") {
     CHECK(h.e.indicators().text_symbols);
     h.write({0x04, 0x40});   // Clear Unit leaves WP mode
     CHECK_FALSE(h.e.indicators().text_symbols);
+}
+
+namespace {
+// A command key table entry: L, key, function, prompt text.
+Bytes key_entry(uint8_t key, uint8_t fn, const std::string& text) {
+    return cat({{uint8_t(3 + text.size()), key, fn}, eb(text)});
+}
+Bytes command_keys(std::initializer_list<Bytes> entries) {
+    Bytes body{0x00};
+    for (const auto& e : entries) body.insert(body.end(), e.begin(), e.end());
+    return sf(0x31, body);
+}
+// An editor screen with a command key table: format (body rows 3-16, so the
+// prompt line is row 17), one text line, READ TEXT SCREEN outstanding.
+Host editor(uint8_t pending_f1 = 0x00) {
+    Host h(with_text());
+    h.write(wsf({command_keys({key_entry(0x05, 0x01, "Goto?"), key_entry(0x01, 0x02, "Find?"),
+                               key_entry(0x03, 0x03, "Copy?"), key_entry(0xFE, 0x05, "Delete?"),
+                               key_entry(0xFB, 0x01, "Symbol?"), key_entry(0xFD, 0x07, "Note")}),
+                 sf(0x39, cat({{0x00, 0x0B, 0x00, 0x71}, eb("No CMD!!")})),
+                 text_format(), sf(0x33, {0x00, pending_f1, 0x00}),
+                 write_text(0x48, {text_line(0x80, 3, eb("abc def"))}), sf(0x32, {0x00, 0x80, 0x00, 0x00})}));
+    REQUIRE(h.out.empty());
+    return h;
+}
+Bytes pending_of(const Bytes& d) { return Bytes(d.end() - 16, d.end()); }
+} // namespace
+
+TEST_CASE("Cmd + a letter in WP mode types the text code; outside WP mode it is the letter") {
+    Host dp;
+    dp.write({0x04, 0x40, 0x04, 0x11, 0x00, 0x08, 0x11, 0x02, 0x01, 0x1D, 0x40, 0x00, 0x24, 0x00, 0x05});
+    dp.e.key_command(eb("u")[0]);
+    CHECK(dp.e.cell(1, 1).ch == eb("u")[0]);
+    Host h = editor();
+    CHECK(h.e.key_command(eb("u")[0]) == KeyResult::Accepted);
+    CHECK(h.e.cell(2, 0).ch == 0x24);
+    h.e.key_command(eb("J")[0]);
+    h.e.key_command(0x40);
+    CHECK(h.e.cell(2, 1).ch == 0x20);
+    CHECK(h.e.cell(2, 2).ch == 0x41);
+}
+
+TEST_CASE("Cmd + a letter with no function: error 0071, shown with the host's message") {
+    Host h = editor();
+    CHECK(h.e.key_command(eb("q")[0]) == KeyResult::Error);
+    CHECK(h.e.indicators().error_code == 0x0071);
+    CHECK(h.row(23) == "No CMD!!");
+    h.e.key_function(Key::Help);
+    const Record r = h.take();
+    CHECK(r.flags == kFlagHlp);
+    CHECK(r.data == Bytes{0x00, 0x71});
+}
+
+TEST_CASE("a general prompt: the text on the prompt line, the answer after it, Enter sends both") {
+    Host h = editor();
+    CHECK(h.e.key_aid(Aid(0x35)) == KeyResult::Accepted);   // F5
+    REQUIRE(h.out.empty());
+    CHECK(h.row(16) == "Goto?");
+    CHECK(h.e.cursor_row() == 16);
+    CHECK(h.e.cursor_col() == 5);
+    h.type("12");
+    CHECK(h.row(16) == "Goto?12");
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    const Bytes d = h.take().data;
+    CHECK(d[0] == 3);   // the cursor where it was in the text
+    CHECK(d[1] == 1);
+    CHECK(d[2] == 0xF1);
+    const Bytes prompt_line = cat({{0x15, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("Goto?12")});
+    CHECK(std::search(d.begin(), d.end(), prompt_line.begin(), prompt_line.end()) != d.end());
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x01, 0x00, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x35});
+    CHECK(h.row(16).empty());   // the prompt line as it was
+}
+
+TEST_CASE("a prompt: Reset cancels it; other AID keys and data keys are refused") {
+    Host h = editor();
+    h.e.key_aid(Aid(0x33));   // F3: copy
+    CHECK(h.row(16) == "Copy?");
+    CHECK(h.e.key_aid(Aid(0x36)) == KeyResult::Error);
+    CHECK(h.e.indicators().error_code == 0x0074);
+    h.e.key_function(Key::Reset);   // the error
+    h.type("x");
+    CHECK(h.e.indicators().error_code == 0x0074);
+    h.e.key_function(Key::Reset);
+    CHECK(h.e.key_function(Key::Reset) == KeyResult::Accepted);   // the prompt
+    CHECK(h.row(16).empty());
+    CHECK(h.out.empty());
+}
+
+TEST_CASE("copy and delete: the start position goes back in PENDING DATA") {
+    Host h = editor();
+    h.e.key_function(Key::CursorRight);   // 3,2
+    h.e.key_aid(Aid(0x33));
+    h.e.key_function(Key::CursorRight);
+    h.e.key_function(Key::CursorRight);
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    const Bytes d = h.take().data;
+    CHECK(d[0] == 3);
+    CHECK(d[1] == 4);
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x04, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x02, 0x00, 0x33});
+
+    Host del = editor();
+    del.e.key_function(Key::Delete);
+    CHECK(del.row(16) == "Delete?");
+    del.e.key_aid(Aid::Enter);
+    CHECK(pending_of(del.take().data)[5] == 0x08);
+}
+
+TEST_CASE("locate: system-assisted sends the character; otherwise the cursor moves to it") {
+    Host host = editor(0x04);
+    host.e.key_aid(Aid(0x31));   // F1: locate
+    CHECK(host.row(16) == "Find?");
+    host.type("d");
+    REQUIRE(host.out.size() == 1);
+    const Bytes d = host.take().data;
+    CHECK(d[2] == 0x31);
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x40, 0x00, 0, 0, 0, 0, 0, 0, 0, eb("d")[0], 0x31});
+
+    Host local = editor();
+    local.e.key_aid(Aid(0x31));
+    local.type("d");
+    CHECK(local.out.empty());
+    CHECK(local.e.cursor_col() == 4);
+    CHECK(local.row(16).empty());
+    local.e.key_aid(Aid(0x31));
+    local.type("z");
+    CHECK(local.e.indicators().error_code == 0x0075);
+}
+
+TEST_CASE("a command key with no table entry sends its AID; Cmd A and a message entry") {
+    Host h = editor();
+    h.e.key_command(eb("a")[0]);
+    CHECK(h.row(16) == "Symbol?");
+    h.e.key_function(Key::Reset);
+    h.e.key_aid(Aid(0x3C));   // F12: no entry
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data[2] == 0x3C);
+}
+
+TEST_CASE("fake DP mode: the host's core and top row bits make Cmd keys error 0077") {
+    Host h(with_text());
+    h.write(wsf({sf(0x34, {0x00, 0x08, 0x89, 0x00, 0x0E, 0x01, 0x02, 0x00, 0x11, 0x03}),
+                 sf(0x3B, {0x00, 0x00, 0x00, 0x04, 0x80, 0x80, 0x00, 0x06, 0x40, 0x20, 0x00, 0x00, 0x00}),
+                 write_text(0x48, {text_line(0x80, 3, eb("abc"))})}));
+    REQUIRE(h.out.empty());
+    CHECK(h.e.key_command(eb("u")[0]) == KeyResult::Error);
+    CHECK(h.e.indicators().error_code == 0x0077);
+    h.e.key_function(Key::Reset);
+    CHECK(h.e.key_command(eb("b")[0]) == KeyResult::Accepted);
+    CHECK(h.e.key_aid(Aid(0x33)) == KeyResult::Error);   // top row bit 2: F3
+    CHECK(h.e.indicators().error_code == 0x0077);
 }

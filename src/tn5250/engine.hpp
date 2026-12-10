@@ -33,6 +33,10 @@ enum OperatorError : uint16_t {
     kErrSignedNumeric = 0x0010,     // signed numeric field: 0-9 and Dup only [doc UG]
     kErrSignPosition = 0x0011,      // data keyed into the sign position [doc UG]
     kErrInsertFull = 0x0012,        // no room to insert [doc UG]
+    kErrWpCmdNotAllowed = 0x0071,   // WP mode: Cmd + a key with no function [OfficeVision/400's text: "CMD not allowed"; hyp]
+    kErrWpKeyInPrompt = 0x0074,     // WP mode: key not allowed during a command key function [OfficeVision/400's text; hyp]
+    kErrWpNotFound = 0x0075,        // WP mode: locate found no such character [OfficeVision/400's text]
+    kErrWpUndefinedKey = 0x0077,    // WP mode: function key not valid now (fake DP) [doc UG, FR 15-153]
     kErrInsertExit = 0x0013,        // leaving a field, or Roll, in insert mode [doc UG, FR 16.2.3.7, 16.2.1.4]
     kErrMandatoryFill = 0x0014,     // a key that leaves an unfilled mandatory-fill field [doc UG]
     kErrSelfCheck = 0x0015,         // modulus 10 / 11 check digit error [doc UG]
@@ -120,6 +124,26 @@ struct WpState {
     uint16_t home_col = 1;
     std::vector<text::TextLine> lines;
     int scale_shown = -1;             // ID of the scale line drawn; -1 none
+    // A command key function in progress (DEFINE COMMAND KEY FUNCTION):
+    // its function code (0: none), the AID of the key that started it, the
+    // cursor then, where a general prompt's answer starts, and the prompt
+    // line as it was. Not kept by SAVE SCREEN [design].
+    uint8_t prompt_fn = 0;
+    uint8_t prompt_aid = 0;
+    int prompt_start = -1;
+    int prompt_input = -1;
+    std::vector<Cell> prompt_saved;
+    // What the next READ TEXT SCREEN reply reports of a finished command
+    // key function (PENDING DATA F1, start location, locate character, AID),
+    // and a general prompt's answer as the prompt line.
+    bool reply_set = false;
+    uint8_t reply_f1 = 0;
+    int reply_start = -1;
+    uint8_t reply_locate = 0;
+    uint8_t reply_aid = 0;
+    std::vector<uint8_t> reply_prompt;
+    int reply_cursor = -1;
+    bool error_text = false;          // the error line shows a host error message
 };
 
 // The downloaded tables. FR keeps one set for the whole controller, shared by
@@ -178,6 +202,7 @@ public:
     KeyResult key_data(uint8_t ebcdic) override;
     KeyResult key_function(Key key) override;
     KeyResult key_aid(Aid aid) override;
+    KeyResult key_command(uint8_t ebcdic) override;
     void set_record_sink(RecordSink sink) override { sink_ = std::move(sink); }
     void set_device_ready(bool ready) override;
     bool device_ready() const { return device_ready_; }
@@ -217,6 +242,12 @@ private:
     std::vector<uint8_t> text_read_reply(uint8_t aid, int cursor) const;
     text::TextLine* wp_line(int row);
     KeyResult wp_key_data(uint8_t c);
+    const text::Table& wp_table(const text::TableSet& set) const;
+    int wp_prompt_row() const;
+    bool wp_command_key(uint8_t key, uint8_t aid, KeyResult& result);
+    void wp_end_prompt();
+    KeyResult wp_finish_prompt(uint8_t locate);
+    KeyResult wp_send_text_aid(uint8_t aid);
     void check_continued_entry(uint16_t ffw, const std::vector<uint16_t>& fcws) const;   // FR 15-25
     void apply_cc0(uint8_t cc0);
     void apply_cc1(uint8_t cc1, int cursor_order);

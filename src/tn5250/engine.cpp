@@ -1331,6 +1331,8 @@ void Engine::read_text_screen() {
     // Continuous insert, where the 5494 makes the AID itself, is not done.
     if (pending_aid_) {
         send(kOpPutGet, 0, text_read_reply(pending_aid_, pending_aid_cursor_));
+        wp_.reply_set = false;
+        wp_.reply_prompt.clear();
         pending_aid_ = 0;
         read_cmd_ = 0;
     } else {
@@ -1343,6 +1345,7 @@ std::vector<uint8_t> Engine::text_read_reply(uint8_t aid, int cur) const {
     // beyond "modified line data": those with F1 bit 3 (modified by the
     // operator) [hypothesis]. A line's image is its row up to the last
     // non-null position [hypothesis].
+    if (wp_.reply_set && wp_.reply_cursor >= 0) cur = wp_.reply_cursor;
     std::vector<uint8_t> out{uint8_t(cur / cols_ + 1), uint8_t(cur % cols_ + 1), aid};
     std::vector<uint8_t> sf{0x00, 0x00, 0xD9, text::kReadTextScreen, 0x00,
                             uint8_t(0xC0 | (wp_.pending_defined ? 0x10 : 0x00)), 0x00, 0x00};
@@ -1366,18 +1369,39 @@ std::vector<uint8_t> Engine::text_read_reply(uint8_t aid, int cur) const {
         else sf.push_back(uint8_t(len));
         sf.insert(sf.end(), body.begin(), body.end());
     }
+    if (wp_.reply_set && !wp_.reply_prompt.empty()) {
+        // A general prompt's answer: the prompt line, as a modified line
+        // with no line ID [hypothesis: FR does not say how the answer goes
+        // to the host].
+        std::vector<uint8_t> body{0x18, 0x00};
+        put16(body, unsigned(wp_prompt_row() + 1));
+        body.insert(body.end(), 9, 0x00);   // F3, page, line ID, offsets, scale line ID
+        body.insert(body.end(), wp_.reply_prompt.begin(), wp_.reply_prompt.end());
+        const size_t len = body.size() + (two ? 2 : 1);
+        if (two) put16(sf, unsigned(len));
+        else sf.push_back(uint8_t(len));
+        sf.insert(sf.end(), body.begin(), body.end());
+    }
     sf[0] = uint8_t(sf.size() >> 8);
     sf[1] = uint8_t(sf.size());
     out.insert(out.end(), sf.begin(), sf.end());
-    if (wp_.pending_defined) {
-        // PENDING DATA (Table 15-62): insert and locate mode, nothing in
-        // progress, the AID that started a general prompt (none).
-        const uint8_t f1 = uint8_t((insert_ ? 0x80 : 0x00) | (wp_.pending.locate_mode() ? 0x40 : 0x00));
+    if (wp_.pending_defined || wp_.reply_set) {
+        // PENDING DATA (Table 15-62): insert and locate mode, the command key
+        // function that ended (copy, move, delete, general prompt), its start
+        // location, the locate character and the AID that started it.
+        const bool r = wp_.reply_set;
+        const uint8_t f1 = uint8_t((insert_ ? 0x80 : 0x00) | (wp_.pending.locate_mode() ? 0x40 : 0x00) |
+                                   (r ? wp_.reply_f1 : 0x00));
         out.insert(out.end(), {0x00, 0x10, 0xD9, text::kPendingData, 0x00, f1, 0x00,
                                wp_.pending.displaced[0], wp_.pending.displaced[1], wp_.pending.displaced[2]});
-        put16(out, wp_.pending.start_row);
-        put16(out, wp_.pending.start_col);
-        out.insert(out.end(), {0x00, 0x00});
+        if (r && wp_.reply_start >= 0) {
+            put16(out, unsigned(wp_.reply_start / cols_ + 1));
+            put16(out, unsigned(wp_.reply_start % cols_ + 1));
+        } else {
+            put16(out, wp_.pending.start_row);
+            put16(out, wp_.pending.start_col);
+        }
+        out.insert(out.end(), {r ? wp_.reply_locate : uint8_t(0), r ? wp_.reply_aid : uint8_t(0)});
     }
     return out;
 }
@@ -1395,6 +1419,33 @@ KeyResult Engine::wp_key_data(uint8_t c) {
     // pushes the rest of the line, attributes with it, right into the first
     // null after the cursor, and is error 0012 when there is none
     // [hypothesis].
+    if (wp_.prompt_fn == 6 || wp_.prompt_fn == 7) wp_end_prompt();   // a message goes with the next key
+    if (wp_.prompt_fn == 1) {
+        // A general prompt's answer is typed after the prompt text.
+        const int pr = wp_prompt_row();
+        if (cursor_ / cols_ != pr || cursor_ < wp_.prompt_input) return post_error(kErrWpKeyInPrompt);
+        set_ch(cursor_, c);
+        if (cursor_ + 1 < (pr + 1) * cols_) set_cursor(cursor_ + 1);
+        changed();
+        return KeyResult::Accepted;
+    }
+    if (wp_.prompt_fn == 2) {
+        // Locate: the character to find. With AS/400 system-assisted locate
+        // (DEFINE PENDING OPERATIONS F1 bit 5) it goes to the host in
+        // PENDING DATA; otherwise the cursor moves to its next appearance
+        // after the cursor, on the text lines [hypothesis], or it is error
+        // 0075, "character not found" in the host's message table.
+        if (wp_.pending.host_assisted_locate()) return wp_finish_prompt(c);
+        const int from = wp_.prompt_start;
+        wp_end_prompt();
+        for (int a = from + 1; a < size(); ++a) {
+            if (cells_[size_t(a)].ch != c || !wp_line(a / cols_)) continue;
+            set_cursor(a);
+            return KeyResult::Accepted;
+        }
+        return post_error(kErrWpNotFound);
+    }
+    if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);   // copy, move, delete: move the cursor, press Enter
     const int r = cursor_ / cols_;
     text::TextLine* line = wp_line(r);
     if (!line || line->text_protected() || line->input_inhibited()) return post_error(kErrProtected);
@@ -1411,6 +1462,125 @@ KeyResult Engine::wp_key_data(uint8_t c) {
     if (cursor_ + 1 < row_end) set_cursor(cursor_ + 1);
     changed();
     return KeyResult::Accepted;
+}
+
+const text::Table& Engine::wp_table(const text::TableSet& set) const {
+    // DEFINE TEXT SCREEN FORMAT F2 bit 3 picks the secondary language tables.
+    return (wp_.format.f2 & 0x10) ? set.secondary : set.primary;
+}
+
+int Engine::wp_prompt_row() const {
+    // The prompt line is the row after the text body [hypothesis: FR names
+    // a prompt line but not its row; OfficeVision/400 writes the row after
+    // its body as a full line of nulls, and leaves the rows between empty].
+    // Without the first body row (DEFINE TEXT SCREEN FORMAT shorter than
+    // 000E) it is the last row.
+    const text::ScreenFormat& f = wp_.format;
+    if (f.first_line == 0 || f.body_height == 0) return rows_ - 1;
+    const int r = int(f.first_line) + int(f.body_height);
+    return (r >= 1 && r <= rows_) ? r - 1 : rows_ - 1;
+}
+
+// A command key in WP mode: the top row keys 1-24, Del (FE), Home (FF) and
+// Cmd A (FB), looked up in DEFINE COMMAND KEY FUNCTION's table (FR 15-141).
+// A key with no entry is not handled here (false). The function's text goes
+// on the prompt line [hypothesis]; a general prompt (01) takes an answer
+// after it, locate (02) the character to find, copy, move and delete (03 to
+// 05) a cursor move and Enter; hyphenate (06) and a message (07) show the
+// text until the next key [hypothesis].
+bool Engine::wp_command_key(uint8_t key, uint8_t aid, KeyResult& result) {
+    const std::vector<uint8_t>* entry = nullptr;
+    for (const std::vector<uint8_t>& e : wp_table(wp_tables_.command_keys).entries)
+        if (e.size() >= 2 && e[0] == key) entry = &e;
+    if (!entry) return false;
+    const uint8_t fn = (*entry)[1];
+    const int pr = wp_prompt_row();
+    wp_.prompt_saved.assign(cells_.begin() + pr * cols_, cells_.begin() + (pr + 1) * cols_);
+    for (int c = 0; c < cols_; ++c) set_ch(pr * cols_ + c, kNull);
+    const size_t n = std::min(entry->size() - 2, size_t(cols_));
+    for (size_t k = 0; k < n; ++k) set_ch(pr * cols_ + int(k), (*entry)[2 + k]);
+    wp_.prompt_fn = fn;
+    wp_.prompt_aid = aid;
+    wp_.prompt_start = cursor_;
+    wp_.prompt_input = pr * cols_ + std::min(int(n), cols_ - 1);
+    if (fn == 1) set_cursor(wp_.prompt_input);
+    refresh_attrs();
+    changed();
+    result = KeyResult::Accepted;
+    return true;
+}
+
+void Engine::wp_end_prompt() {
+    if (wp_.prompt_fn == 0) return;
+    const int pr = wp_prompt_row();
+    if (int(wp_.prompt_saved.size()) == cols_)
+        for (int c = 0; c < cols_; ++c) set_ch(pr * cols_ + c, wp_.prompt_saved[size_t(c)].ch);
+    if (wp_.prompt_fn == 1 && wp_.prompt_start >= 0) set_cursor(wp_.prompt_start);
+    wp_.prompt_fn = 0;
+    wp_.prompt_aid = 0;
+    wp_.prompt_start = -1;
+    wp_.prompt_input = -1;
+    wp_.prompt_saved.clear();
+    refresh_attrs();
+    changed();
+}
+
+// Enter ends a general prompt, copy, move or delete; a character ends an
+// AS/400 system-assisted locate. The host is told in the READ TEXT SCREEN
+// reply's PENDING DATA (FR Table 15-62): F1 bit 7 general prompt, bit 4
+// delete, bit 5 copy, bit 6 move in progress, bit 1 locate; the start
+// location; the locate character; the AID of the key that started it. The
+// reply's AID is Enter, or for locate the starting key's [hypothesis].
+KeyResult Engine::wp_finish_prompt(uint8_t locate) {
+    const uint8_t fn = wp_.prompt_fn;
+    static const uint8_t kF1[6] = {0x00, 0x01, 0x40, 0x04, 0x02, 0x08};
+    wp_.reply_set = true;
+    wp_.reply_f1 = fn <= 5 ? kF1[fn] : 0x00;
+    wp_.reply_start = (fn >= 3 && fn <= 5) ? wp_.prompt_start : -1;
+    wp_.reply_locate = locate;
+    wp_.reply_aid = wp_.prompt_aid;
+    wp_.reply_prompt.clear();
+    if (fn == 1) {
+        const int pr = wp_prompt_row();
+        int last = cols_ - 1;
+        while (last >= 0 && cells_[size_t(pr * cols_ + last)].ch == kNull) --last;
+        for (int c = 0; c <= last; ++c) wp_.reply_prompt.push_back(cells_[size_t(pr * cols_ + c)].ch);
+    }
+    const uint8_t aid = fn == 2 ? wp_.prompt_aid : uint8_t(Aid::Enter);
+    wp_end_prompt();
+    wp_.reply_cursor = cursor_;
+    return send_aid(Aid(aid ? aid : uint8_t(Aid::Enter)));
+}
+
+// Cmd + a character key in WP mode (FR Table 15-66): u begin underscore, j
+// end attribute, b begin bold, w word underscore, y half index up, h half
+// index down, s stop code, space required space. Each types its code [hypothesis
+// for the codes: OfficeVision/400's audit window table names 24 "Begin
+// Und", 20 "End", 22 "Begin Bold", 1D "Word Underline", 09 "Half Index Up",
+// 01 "Half Index Down", 1E "Stop Code" and 41 "Required Space"]. In fake DP
+// mode the host may make any of them error 0077. Cmd A is the Symbols
+// Support entry (FB) of the command key table. Any other is error 0071.
+KeyResult Engine::key_command(uint8_t c) {
+    if (!wp_.active) return key_data(c);
+    if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
+    if (wp_.prompt_fn == 6 || wp_.prompt_fn == 7) wp_end_prompt();
+    if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);
+    struct Core { uint8_t lower, upper, code; uint16_t bit; };
+    static const Core kCore[] = {
+        {0xA4, 0xE4, 0x24, 0x8000}, {0x91, 0xD1, 0x20, 0x4000}, {0x82, 0xC2, 0x22, 0x2000},
+        {0xA6, 0xE6, 0x1D, 0x1000}, {0xA8, 0xE8, 0x09, 0x0800}, {0x88, 0xC8, 0x01, 0x0400},
+        {0xA2, 0xE2, 0x1E, 0x0200}, {0x40, 0x40, 0x41, 0x0100},
+    };
+    for (const Core& k : kCore) {
+        if (c != k.lower && c != k.upper) continue;
+        if ((wp_.format.f1 & 0x08) && (wp_.fake_dp.core & k.bit)) return post_error(kErrWpUndefinedKey);
+        return wp_key_data(k.code);
+    }
+    if (c == 0x81 || c == 0xC1) {
+        KeyResult r;
+        if (wp_command_key(0xFB, 0x00, r)) return r;
+    }
+    return post_error(kErrWpCmdNotAllowed);
 }
 
 std::vector<uint8_t> Engine::query_reply() const {
@@ -1927,6 +2097,16 @@ KeyResult Engine::post_error(uint16_t code) {
     set_ch(row * cols_, 0x21);
     for (int k = 0; k < 4; ++k) set_ch(row * cols_ + 1 + k, uint8_t(0xF0 | ((code >> (12 - 4 * k)) & 0x0F)));
     set_ch(row * cols_ + 5, 0x20);
+    // In WP mode the error line shows the host's message for the code, if
+    // DEFINE OPERATOR ERROR MESSAGES gave one (FR 15-152).
+    if (wp_.active)
+        for (const std::vector<uint8_t>& e : wp_table(wp_tables_.error_messages).entries) {
+            if (e.size() < 2 || (e[0] << 8 | e[1]) != code) continue;
+            for (int c = 0; c < cols_; ++c) set_ch(row * cols_ + c, kNull);
+            for (size_t k = 2; k < e.size() && int(k - 2) < cols_; ++k) set_ch(row * cols_ + int(k - 2), e[k]);
+            wp_.error_text = true;
+            break;
+        }
     refresh_attrs();
     changed();
     return KeyResult::Error;
@@ -1938,6 +2118,7 @@ void Engine::restore_error_line() {
     saved_error_line_.clear();
     error_ = ErrorState::None;
     error_code_ = 0;
+    wp_.error_text = false;
     active_error_row_ = -1;
     host_error_col_ = -1;
     if (int(saved.size()) == cols_)
@@ -2281,6 +2462,8 @@ KeyResult Engine::send_aid(Aid aid) {
     const uint8_t a = uint8_t(aid);
     if (read_cmd_ == text::kReadTextScreen) {
         send(kOpPutGet, 0, text_read_reply(a, cursor_));
+        wp_.reply_set = false;
+        wp_.reply_prompt.clear();
         read_cmd_ = 0;
     } else if (read_cmd_) {
         answer_read(kOpPutGet, read_cmd_, a, false);
@@ -2304,6 +2487,21 @@ KeyResult Engine::key_aid(Aid aid) {
     // 0013, "insert mode; only data keys permitted", is the one that fits
     // [hyp].
     if (insert_ && (aid == Aid::RollUp || aid == Aid::RollDown)) return post_error(kErrInsertExit);
+    if (wp_.active) {
+        // In WP mode a top row command key runs its DEFINE COMMAND KEY
+        // FUNCTION entry, if it has one, instead of sending its AID; in
+        // fake DP mode the host may make it error 0077 (FR 15-153).
+        if (wp_.prompt_fn == 6 || wp_.prompt_fn == 7) wp_end_prompt();
+        if (wp_.prompt_fn != 0) return aid == Aid::Enter ? wp_finish_prompt(0) : post_error(kErrWpKeyInPrompt);
+        const uint8_t a = uint8_t(aid);
+        const int n = (a >= 0x31 && a <= 0x3C) ? a - 0x30 : (a >= 0xB1 && a <= 0xBC) ? a - 0xB0 + 12 : 0;
+        if (n) {
+            if ((wp_.format.f1 & 0x08) && (wp_.fake_dp.top_row & (0x80000000u >> (n - 1))))
+                return post_error(kErrWpUndefinedKey);
+            KeyResult r;
+            if (wp_command_key(uint8_t(n), a, r)) return r;
+        }
+    }
     return aid_checks(aid);
 }
 
@@ -2316,6 +2514,17 @@ KeyResult Engine::key_function(Key key) {
         hex_ = 0;
         changed();
         return KeyResult::Accepted;
+    }
+    if (wp_.active && error_ == ErrorState::None && !locked_ && key != Key::Attention) {
+        if (wp_.prompt_fn != 0 && (key == Key::Reset || wp_.prompt_fn == 6 || wp_.prompt_fn == 7)) {
+            const bool reset = key == Key::Reset;
+            wp_end_prompt();
+            if (reset) return KeyResult::Accepted;
+        }
+        if (wp_.prompt_fn == 0 && (key == Key::Delete || key == Key::Home)) {
+            KeyResult r;
+            if (wp_command_key(key == Key::Delete ? 0xFE : 0xFF, 0x00, r)) return r;
+        }
     }
     switch (key) {
     case Key::Attention:  // works locked or unlocked (FR 16.2.2)
@@ -2339,6 +2548,8 @@ KeyResult Engine::key_function(Key key) {
             const int base = error_row() * cols_;
             uint8_t nib[4];
             for (int k = 0; k < 4; ++k) nib[k] = uint8_t(cells_[size_t(base + 1 + k)].ch & 0x0F);
+            if (wp_.error_text)   // the line shows the host's message, not the code
+                for (int k = 0; k < 4; ++k) nib[k] = uint8_t((error_code_ >> (12 - 4 * k)) & 0x0F);
             send(kOpNoOp, kFlagHlp, {uint8_t(nib[0] << 4 | nib[1]), uint8_t(nib[2] << 4 | nib[3])});
             // In post-help the leading attribute of the error line is
             // highlighted (FR 16.1.6): high intensity, non-blink, in column
