@@ -1719,12 +1719,20 @@ KeyResult Engine::wp_finish_prompt(uint8_t locate) {
         while (last >= 0 && cells_[size_t(pr * cols_ + last)].ch == kNull) --last;
         for (int c = 0; c <= last; ++c) wp_.reply_prompt.push_back(cells_[size_t(pr * cols_ + c)].ch);
     }
-    // The reply carries the AID of the key that started the function, or
-    // Enter for one with none (Del, Home, Cmd A) [hypothesis: an
-    // OfficeVision/400 host acts on the AID: a general prompt ended with AID
-    // Enter was ignored, and a locate sent with F1's AID started its F1
-    // function].
-    const uint8_t aid = wp_.prompt_aid;
+    // The reply's AID depends on the function, not on the key that started
+    // it [observed against OfficeVision/400, which acts on the AID: a
+    // general prompt answered with its key's AID works (F5 Goto, F6 Find)
+    // and with Enter is ignored; a move answered with F2 and a delete with
+    // Enter work; F1 makes it copy, and F3, its copy key in the command key
+    // table, makes it leave the editor]. A locate replies with Enter
+    // [hypothesis].
+    uint8_t aid = uint8_t(Aid::Enter);
+    switch (fn) {
+    case 1: aid = wp_.prompt_aid; break;
+    case 3: aid = 0x31; break;
+    case 4: aid = 0x32; break;
+    default: break;
+    }
     wp_end_prompt();
     wp_.reply_cursor = cursor_;
     return send_aid(Aid(aid ? aid : uint8_t(Aid::Enter)));

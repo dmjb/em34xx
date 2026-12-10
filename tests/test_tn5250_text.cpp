@@ -491,7 +491,8 @@ Bytes command_keys(std::initializer_list<Bytes> entries) {
 Host editor(uint8_t pending_f1 = 0x00) {
     Host h(with_text());
     h.write(wsf({command_keys({key_entry(0x05, 0x01, "Goto?"), key_entry(0x01, 0x02, "Find?"),
-                               key_entry(0x03, 0x03, "Copy?"), key_entry(0xFE, 0x05, "Delete?"),
+                               key_entry(0x03, 0x03, "Copy?"), key_entry(0x02, 0x04, "Move?"),
+                               key_entry(0xFE, 0x05, "Delete?"),
                                key_entry(0xFB, 0x01, "Symbol?"), key_entry(0xFD, 0x07, "Note")}),
                  sf(0x39, cat({{0x00, 0x0B, 0x00, 0x71}, eb("No CMD!!")})),
                  text_format(), sf(0x33, {0x00, pending_f1, 0x00}),
@@ -574,13 +575,16 @@ TEST_CASE("copy and delete: the start position goes back in PENDING DATA") {
     const Bytes d = h.take().data;
     CHECK(d[0] == 3);
     CHECK(d[1] == 4);
+    CHECK(d[2] == 0x31);   // a copy replies with F1 whatever started it
     CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x04, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x02, 0x00, 0x33});
 
     Host del = editor();
     del.e.key_function(Key::Delete);
     CHECK(del.row(16) == "Delete?");
     del.e.key_aid(Aid::Enter);
-    CHECK(pending_of(del.take().data)[5] == 0x08);
+    const Bytes dd = del.take().data;
+    CHECK(dd[2] == 0xF1);   // a delete replies with Enter
+    CHECK(pending_of(dd)[5] == 0x08);
 }
 
 TEST_CASE("locate: system-assisted sends the character; otherwise the cursor moves to it") {
@@ -590,7 +594,7 @@ TEST_CASE("locate: system-assisted sends the character; otherwise the cursor mov
     host.type("d");
     REQUIRE(host.out.size() == 1);
     const Bytes d = host.take().data;
-    CHECK(d[2] == 0x31);
+    CHECK(d[2] == 0xF1);   // a locate replies with Enter
     CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x40, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, eb("d")[0], 0x31});
 
     Host local = editor();
@@ -786,4 +790,16 @@ TEST_CASE("WRITE TEXT SCREEN: lines with the other length width are taken when t
                                                {0x00, uint8_t(body.size())}, Bytes(body.begin() + 2, body.end())}))}));
     CHECK(h.out.empty());
     CHECK(h.row(2) == "abc");
+}
+
+TEST_CASE("move: the reply carries F2, PENDING DATA F1 bit 6 and the start location") {
+    Host h = editor();
+    h.e.key_aid(Aid(0x32));
+    CHECK(h.row(16) == "Move?");
+    h.e.key_function(Key::CursorRight);
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    const Bytes d = h.take().data;
+    CHECK(d[2] == 0x32);
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x02, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, 0x00, 0x32});
 }
