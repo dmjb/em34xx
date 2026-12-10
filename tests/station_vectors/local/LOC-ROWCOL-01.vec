@@ -3,27 +3,13 @@ title Row/column indicator Off: no cursor position on the status line, kept over
 covers S-LOC-2 S-LOC-4 S-DSP-8
 level 54G0010
 skip fake
-# In the setup screens, 60 moves down, 63 up, 6A to the next choice, 61 to
-# the one before, and space (29) selects. The key sequences only drive the
-# reference's own setup; an implementation sets the same values its own way.
+setting row-column off
 start online 0
-wait 1500
-key tap 01                      # Setup: Online Setup
-wait 800
-key tap 58                      # Setup display
-wait 800
-type 60 60 60 6A 29
-wait 300
-key tap 17                      # F3: save and exit
-wait 1500
-key tap 17                      # F3: leave Online Setup
-wait 1500
-send 17 00 F5
-settle
-expect statusline 75 40 40 40 40 40
-restart online 0
-wait 1500
 send 17 00 F5
 settle
 expect statusline 75 40 40 40 40 40
 expect cursor 3 5
+restart online 0
+send 17 00 F5
+settle
+expect statusline 75 40 40 40 40 40

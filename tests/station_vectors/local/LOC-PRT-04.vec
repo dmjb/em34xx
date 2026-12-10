@@ -1,0 +1,16 @@
+vector LOC-PRT-04
+title Local print converts characters to code page 437; section sign through ESC ^
+covers S-LOC-8
+level 54G0010
+skip fake
+start online 0
+send 15 00 00 11 07 48 4A B1 B2 B7 B8 B5   # c-cedilla, cent, pound, yen, one quarter, one half, section
+settle
+wait 600
+expect printed reset
+key tap 03
+wait 1000
+key tap 58
+wait 15000
+expect printed contains 1B 36 87 9B 9C 9D AC AB 1B 5E 15 20 20
+expect printed ends 20 20 0D 0A 0C

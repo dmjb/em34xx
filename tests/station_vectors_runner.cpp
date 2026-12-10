@@ -621,9 +621,19 @@ private:
         const std::vector<std::string>& w = s.w;
         const std::string& op = w[0];
         bool ok = true;
+        if (op == "setting") {   // setting NAME VALUE: the saved setup the station powers on with
+            if (w.size() != 3) return fatal("setting NAME VALUE");
+            if (started_) return fatal("setting must come before start");
+            settings_[w[1]] = w[2];
+            return true;
+        }
         if (op == "start") {
             if (w.size() < 2) return fatal("start power|online [address] | start boot MS");
             std::string error;
+            started_ = true;
+            if (!settings_.empty()) {
+                if (!apply_settings(error)) return fatal(error);
+            }
             if (w[1] == "boot") {   // start boot MS: power on, the line silent for MS ms
                 if (w.size() != 3) return fatal("start boot MS");
                 addr_ = 0;
@@ -632,7 +642,7 @@ private:
                 return true;
             }
             addr_ = w.size() > 2 ? uint8_t(std::stoi(w[2])) : 0;
-            if (!st_.power_on(addr_, error)) return fatal(error);
+            if (!(settings_.empty() ? st_.power_on(addr_, error) : st_.power_cycle(addr_, error))) return fatal(error);
             if (auto* e = dynamic_cast<Emulated3487*>(&st_)) {
                 last_ = e->first_;
                 note("first answer at " + std::to_string(e->first_ms_) + " ms");
@@ -1096,6 +1106,153 @@ private:
         return true;
     }
 
+    // Settings are applied on the reference by keying through its own setup
+    // screens, as an operator would: Offline Setup (Setup held through
+    // power-on) for the offline settings, Online Setup for the others.
+    // The key sequences below were worked out on the reference and are
+    // not part of the specification; another station applies a setting
+    // its own way. Only the values the vectors need are known here.
+    struct SetupVisit {
+        bool offline = true;
+        std::vector<uint8_t> path;   // keys after the menu (Enter is added)
+        std::vector<uint8_t> keys;   // keys in the screen
+    };
+    static std::vector<uint8_t> codes(const std::string& list) {
+        std::vector<uint8_t> v;
+        std::istringstream in(list);
+        std::string t;
+        while (in >> t) v.push_back(uint8_t(std::stoul(t, nullptr, 16)));
+        return v;
+    }
+    bool plan_settings(std::vector<SetupVisit>& visits, std::string& error) {
+        std::map<std::string, std::string> rest = settings_;
+        auto take = [&](const std::string& n) {
+            auto it = rest.find(n);
+            if (it == rest.end()) return std::string();
+            std::string v = it->second;
+            rest.erase(it);
+            return v;
+        };
+        // Terminal mode and its addresses are one screen; only these
+        // combinations are known (the first display address stays 0).
+        const std::string mode = take("terminal-mode"), a2 = take("display-address-2"), pa = take("printer-address");
+        const std::string a1 = take("display-address-1");
+        if (!a1.empty() && a1 != "0") return error = "the runner only knows display-address-1 0", false;
+        if (!mode.empty() && mode != "one-display") {
+            const std::string key = mode + "/" + a2 + "/" + pa;
+            static const std::map<std::string, std::string> known = {
+                {"two-displays/1/", "6A 29 60 60 60 61 61 29"},
+                {"display-printer//1", "60 29 60 60 60 29"},
+                {"two-displays-printer/3/1", "60 6A 29 60 60 60 61 61 29 60 60 6A 29"},
+            };
+            auto it = known.find(key);
+            if (it == known.end()) return error = "the runner cannot set terminal mode " + key + " on the reference", false;
+            visits.push_back({true, {}, codes(it->second)});
+        } else if (!a2.empty() || !pa.empty())
+            return error = "an address needs its terminal mode", false;
+        const std::string cs = take("character-set");
+        if (cs == "multinational") visits.push_back({true, codes("3F 4F"), codes("6A 29")});
+        else if (!cs.empty() && cs != "country") return error = "character-set country|multinational", false;
+        const std::string c132 = take("column-132");
+        if (c132 == "disable") visits.push_back({true, codes("3F 4F"), codes("60 60 60 29")});
+        else if (!c132.empty() && c132 != "enable") return error = "column-132 enable|disable", false;
+        const std::string serial = take("serial");
+        if (!serial.empty()) {
+            // Nine positions, one row each, choices 0-9 then A-Z; the cursor
+            // keeps its column when it moves down.
+            if (serial.size() != 9) return error = "serial takes nine characters, 0-9 or A-Z", false;
+            std::vector<uint8_t> k;
+            int col = 0;
+            for (size_t i = 0; i < 9; ++i) {
+                const char c = serial[i];
+                const int want = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'Z' ? 10 + c - 'A' : -1;
+                if (want < 0) return error = "serial takes nine characters, 0-9 or A-Z", false;
+                if (i) k.push_back(0x60);
+                for (; col < want; ++col) k.push_back(0x6A);
+                for (; col > want; --col) k.push_back(0x61);
+                k.push_back(0x29);
+            }
+            visits.push_back({true, codes("60"), k});
+        }
+        // Online settings; the path is the item of the Online Setup menu.
+        const std::string rc = take("row-column");
+        if (rc == "off") visits.push_back({false, {}, codes("60 60 60 6A 29")});
+        else if (!rc.empty() && rc != "on") return error = "row-column on|off", false;
+        const std::string ext = take("extended-display");
+        if (!ext.empty() && ext != "off") {
+            static const std::map<std::string, std::string> e = {{"ps", "6A 29"}, {"ecb1", "6A 6A 29"}, {"ecb2", "60 29"}};
+            if (!e.count(ext)) return error = "extended-display off|ps|ecb1|ecb2", false;
+            visits.push_back({false, codes("3F"), codes(e.at(ext))});
+        }
+        const std::string pk = take("print-key");
+        if (pk == "system") visits.push_back({false, codes("6A 6A"), codes("60 60 60 60 60 6A 29")});
+        else if (!pk.empty() && pk != "local") return error = "print-key local|system", false;
+        const std::string lpi = take("lines-per-inch");
+        if (!lpi.empty() && lpi != "6") {
+            static const std::map<std::string, std::string> l = {{"3", "29"}, {"4", "6A 29"}, {"8", "6A 6A 6A 29"}};
+            if (!l.count(lpi)) return error = "lines-per-inch 3|4|6|8", false;
+            visits.push_back({false, codes("6A 6A"), codes(l.at(lpi))});
+        }
+        std::string rate = take("typematic-rate"), delay = take("typematic-delay");
+        if (rate.empty()) rate = "normal";
+        if (delay.empty()) delay = "normal";
+        if (rate + "/" + delay != "normal/normal") {
+            static const std::map<std::string, std::string> t = {
+                {"normal/short", "60 60 60 29"},       {"normal/long", "60 60 60 6A 6A 29"},
+                {"fast/short", "60 60 6A 29 60 61 61 29"}, {"fast/normal", "60 60 6A 29 60 61 29"},
+                {"fast/long", "60 60 6A 29 60 29"},
+            };
+            if (!t.count(rate + "/" + delay)) return error = "typematic-rate normal|fast, typematic-delay short|normal|long", false;
+            visits.push_back({false, codes("6A 6A 6A 6A"), codes(t.at(rate + "/" + delay))});
+        }
+        if (!rest.empty()) return error = "the runner cannot set " + rest.begin()->first + " on the reference", false;
+        return true;
+    }
+    bool apply_settings(std::string& error) {
+        std::vector<SetupVisit> visits;
+        if (!plan_settings(visits, error)) return false;
+        auto tap = [&](uint8_t c, unsigned ms) {
+            st_.key(c, true);
+            st_.key(c, false);
+            st_.idle(ms);
+        };
+        if (!st_.power_on(0, error, 100)) return false;
+        st_.key(0x01, true);   // Setup held through power-on: Offline Setup
+        st_.idle(20000);
+        st_.key(0x01, false);
+        st_.idle(3000);
+        for (const SetupVisit& v : visits) {
+            if (!v.offline) continue;
+            const bool serial = !v.path.empty() && v.path[0] == 0x60;
+            if (serial) tap(0x60, 300);
+            tap(0x58, 1500);   // Enter
+            for (size_t i = serial ? 1 : 0; i < v.path.size(); ++i) tap(v.path[i], 1500);
+            for (uint8_t c : v.keys) tap(c, 150);
+            st_.idle(300);
+            tap(0x17, 3000);   // F3: save, back to the menu
+        }
+        tap(0x17, 3000);   // F3: leave Offline Setup; the station restarts
+        bool online = false;
+        for (const SetupVisit& v : visits) online |= !v.offline;
+        if (online) {
+            st_.idle(15000);
+            for (const SetupVisit& v : visits) {
+                if (v.offline) continue;
+                tap(0x01, 800);   // Setup: Online Setup
+                size_t i = 0;
+                for (; i < v.path.size() && v.path[i] == 0x6A; ++i) tap(0x6A, 200);
+                tap(0x58, 800);   // Enter
+                for (; i < v.path.size(); ++i) tap(v.path[i], 800);
+                for (uint8_t c : v.keys) tap(c, 150);
+                st_.idle(300);
+                tap(0x17, 1500);   // F3: save and exit
+                tap(0x17, 1500);   // F3: leave Online Setup
+            }
+        }
+        note("settings applied through the reference's setup");
+        return true;
+    }
+
     bool fatal(const std::string& what) {
         fatal_ = what;
         return false;
@@ -1109,6 +1266,8 @@ private:
     unsigned busy_polls_ = 0;
     std::vector<uint8_t> keys_;
     std::vector<uint8_t> printed_;
+    std::map<std::string, std::string> settings_;
+    bool started_ = false;
     bool have_level_ = false, key_level_ = false;
     unsigned awaited_ms_ = 0;
     std::string fatal_;

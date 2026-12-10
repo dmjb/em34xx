@@ -131,11 +131,9 @@ with more vectors or with the IBM documents.
 - The printer session (S-LOC-9): the 5250 printer protocol it accepts, its
   status and IDs, and what the printer emulation setting (5256, 4214,
   3812 SCS) changes.
-- Local print: what the two character downloads hold (the reference sends
-  firmware-defined patterns; an implementation needs patterns of its own
-  for the characters the printer lacks), the EBCDIC to code page 850
-  conversion beyond capital letters, and the streams for the other printer
-  models and print settings.
+- Local print: the streams for the other printer models and print
+  settings; why the station asks for code page 850 but prints in 437; what
+  the two unused download records are for; the flag byte `80`.
 - The calculator: its keys, its display on the status line, code 9061 seen
   while using it, and the decimal point setting.
 - The pointing device: nothing observed.

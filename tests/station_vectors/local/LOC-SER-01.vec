@@ -3,26 +3,7 @@ title The serial number from setup is in the vital product data: plant in bytes 
 covers S-LOC-2 S-ID-2
 level 54G0010
 skip fake
-# In the setup screens, 60 moves down, 63 up, 6A to the next choice, 61 to
-# the one before, and space (29) selects. The key sequences only drive the
-# reference's own setup; an implementation sets the same values its own way.
-start boot 100
-key down 01                     # Setup held through power-on: Offline Setup
-quiet 20000
-key up 01
-quiet 3000
-key tap 60                      # Update serial number
-quiet 300
-key tap 58
-quiet 1500
-type 6A 29 60 60 6A 6A 6A 6A 6A 6A 6A 6A 6A 6A 29   # plant "10", serial "B000000"
-quiet 300
-key tap 17                      # F3: save, back to the menu
-quiet 3000
-key tap 17                      # F3: leave Offline Setup
-quiet 3000
-await 60
-send 13 00
-settle
+setting serial 10B000000
+start online 0
 read 0B 80
 expect resp F3 F4 F7 F7 C6 C5 F0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 C2 F0 F0 F0 F0 F0 F0 00 00 F1 F0 *

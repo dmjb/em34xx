@@ -3,26 +3,9 @@ title Two-Display: the station answers at both display addresses as two displays
 covers S-LOC-3
 level 54G0010
 skip fake
-# In the setup screens, 60 moves down, 63 up, 6A to the next choice, 61 to
-# the one before, and space (29) selects. The key sequences only drive the
-# reference's own setup; an implementation sets the same values its own way.
-start boot 100
-key down 01                     # Setup held through power-on: Offline Setup
-quiet 20000
-key up 01
-quiet 3000
-key tap 58                      # Customize workstation
-quiet 1500
-type 6A 29 60 60 60 61 61 29     # Two-Display; second display address 1
-quiet 300
-key tap 17                      # F3: save, back to the menu
-quiet 3000
-key tap 17                      # F3: leave Offline Setup
-quiet 3000
-address 0
-await 60
-send 13 00
-settle
+setting terminal-mode two-displays
+setting display-address-2 1
+start online 0
 read 8C
 expect resp 24
 address 1

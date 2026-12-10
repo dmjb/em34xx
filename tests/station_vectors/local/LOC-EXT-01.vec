@@ -3,23 +3,8 @@ title Extended display PS: the identification answers do not change
 covers S-LOC-2
 level 54G0010
 skip fake
-# In the setup screens, 60 moves down, 63 up, 6A to the next choice, 61 to
-# the one before, and space (29) selects. The key sequences only drive the
-# reference's own setup; an implementation sets the same values its own way.
+setting extended-display ps
 start online 0
-wait 1500
-key tap 01                      # Setup: Online Setup
-wait 800
-key tap 58                      # Setup display
-wait 800
-key tap 3F                      # F8: second page
-wait 800
-type 6A 29                      # Extended display: PS
-wait 300
-key tap 17                      # F3: save and exit
-wait 1500
-key tap 17                      # F3: leave Online Setup
-wait 1500
 read 8C
 expect resp 24
 read 88

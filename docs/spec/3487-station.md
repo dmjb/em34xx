@@ -109,6 +109,7 @@ Controller steps:
 | --- | --- |
 | `start power [A]` | power the station on (with the saved setup, station address `A`, default 0) and poll every 500 ms until it answers. The answer is the last response. |
 | `start online [A]` | `start power`, then send Set Mode `13 00` and settle |
+| `setting NAME VALUE` | before the first `start`: the station's saved setup holds this value (S-LOC-2), as if set in setup and saved. The station powers on with it; `restart` keeps it. Names and values below |
 | `start boot MS` | power the station on and let MS ms pass with the line silent (no answer needed) |
 | `restart power\|online [A]`, `restart boot MS` | as `start`, after a power cycle that keeps what the station has saved (its setup) |
 | `address A` | talk to station address A from now on |
@@ -152,6 +153,18 @@ the vector):
 | `expect printed reset\|none\|length N` | the bytes sent to the printer port since the last `reset`: forget them, there are none, there are N |
 | `expect printed contains P...`, `expect printed ends P...` | those bytes contain, or end with, a run matching the patterns |
 | `expect answer-ms MIN MAX` | in the last `start`, the station first answered MIN to MAX ms after power-on |
+
+Setting names (§5.1, S-LOC-2) and their values: `terminal-mode
+one-display|two-displays|display-printer|two-displays-printer`,
+`display-address-1 A`, `display-address-2 A`, `printer-address A`,
+`character-set country|multinational`, `column-132 enable|disable`,
+`extended-display off|ps|ecb1|ecb2`, `serial PPSSSSSSS` (two plant
+positions, then seven serial positions, each 0-9 or A-Z), `row-column
+on|off`, `print-key local|system`, `lines-per-inch 3|4|6|8`,
+`typematic-rate normal|fast`, `typematic-delay short|normal|long`,
+`auto-dim yes|no`, `auto-dim-delay 5|10|20`. The runner applies them to
+the reference by keying through its setup screens; it knows only the
+values the vectors use.
 
 A pattern is `XX` (that byte), `XX/MM` (the byte under mask MM equals XX
 under MM), `..` (any byte) or `!P` (anything that does not match P). Screen expectations hold if they are met
@@ -1019,16 +1032,60 @@ station sends:
    for 6 lines per inch, `09` for 8; then `ESC 2`), double width and
    height off, 10 characters per inch (`DC2`), draft quality (`ESC I 04`)
    and the second character set (`ESC 6`);
-3. each of the screen's rows as 80 characters in ASCII, followed by CR LF;
+3. each of the screen's rows as 80 characters, followed by CR LF (below);
 4. a form feed (form feed after print: yes).
 
-2615 bytes in all for a 24x80 screen. A print waits while the printer is
+Nothing comes between the set-up and the first character of the first row.
+For a screen of characters that need no escape, that is 2615 bytes in all
+for 24x80: 4 + 591 + 51 + 24 x 82 + 1. The set-up is exactly these 51
+bytes, in this order (the names on the right are a *hypothesis* from the
+Proprinter command set; the bytes are observed):
+
+```
+1B 5B 54 05 00 00 00 03 52 00    ESC [ T  code page 850
+1B 5B 49 05 00 00 0B 00 90 01    ESC [ I  font selection
+1B 5B 5C 02 00 48 00             ESC [ \  vertical units
+1B 32                            ESC 2
+1B 41 0C                         ESC A    line spacing 12/72 inch (09 at 8 lines per inch)
+1B 32                            ESC 2    start that spacing
+1B 5B 40 03 00 00 00 01          ESC [ @  double width and height off
+1B 57 00                         ESC W    double width off
+12                               DC2      10 characters per inch
+1B 49 04                         ESC I    print quality
+1B 36                            ESC 6    character set 2
+```
+
+At 8 lines per inch the same set-up is sent once more, with `ESC A 09`,
+before the first row (LOC-PRT-03).
+
+The second download's count field (587) is the number of bytes after it.
+They are two header bytes, `14` and `B0` (*hypothesis*: the 4201's
+download mode and the first character code), then 45 records of 13 bytes
+for the printer codes `B0` to `DC` in order: a flag byte (`00`, `80` for
+one character), an attribute byte (mostly `8B`) and 11 columns of dots.
+The patterns are the reference's own and are not given here; an
+implementation draws its own in the same structure.
+
+The characters of the screen are printed as follows:
+- a character that code page 437 has is sent as its 437 code (146 of the
+  codes `40`-`FE`; no-break space as a space, middle dot as `F9`);
+- section sign as `ESC ^ 15` (437's character `15` through the
+  print-all-characters command);
+- the other 43 characters, which 437 lacks, as one of the downloaded
+  codes `B0`-`DC`. Among them: the vertical line (`4F`), broken bar,
+  soft hyphen, the capital letters with grave, acute, circumflex, tilde
+  or diaeresis that 437 lacks, eth, thorn, the superscripts one and three,
+  and the cedilla, macron, diaeresis and acute accent marks. Which code
+  each one gets is not specified: any assignment within the downloaded
+  codes prints the same page.
+
+*observed* LOC-PRT-01, LOC-PRT-04; the full conversion by printing every
+code `40`-`FE` once. A print waits while the printer is
 not ready and goes out when it is ready. With no printer attached the
 prompt stays on the status line. *observed* LOC-PRT-01 to LOC-PRT-03 (text
 `HELLO` and spaces; the set-up bytes); no printer only by probing.
-*hypothesis*: that the screen's EBCDIC characters are converted to code
-page 850, which was observed only for capital letters and space; the set-up
-for other printer models and other settings.
+*hypothesis*: the set-up for other printer models and other settings; the
+printer's resident code page being 437 although `ESC [ T` asks for 850.
 
 **S-LOC-9** In the printer modes the printer address answers polls as a
 station of its own: power-on status until Set Mode; then a poll answers

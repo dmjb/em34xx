@@ -3,28 +3,9 @@ title Typematic setting Normal rate, short delay: typematic byte 0C, kept over a
 covers S-LOC-2 S-LOC-4 S-KBD-5
 level 54G0010
 skip fake
-# In the setup screens, 60 moves down, 63 up, 6A to the next choice, 61 to
-# the one before, and space (29) selects. The key sequences only drive the
-# reference's own setup; an implementation sets the same values its own way.
+setting typematic-rate normal
+setting typematic-delay short
 start online 0
-wait 1500
-key tap 01                      # Setup: Online Setup
-wait 800
-key tap 6A
-wait 200
-key tap 6A
-wait 200
-key tap 6A
-wait 200
-key tap 6A
-wait 200
-key tap 58                      # Setup input devices
-wait 800
-type 60 60 60 29
-wait 300
-key tap 17                      # F3: save and exit
-wait 1500
-key tap 17                      # F3: leave Online Setup
 wait 1500
 expect keyboard typematic 0C
 restart online 0
