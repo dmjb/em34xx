@@ -916,6 +916,12 @@ KBD-122-01 to KBD-122-07.
   controller keeps the lock. *observed* KBD-SHIFT-02, KBD-122-01.
 - Alt (`19`, `39`) sends nothing itself. A key pressed with Alt sends `6F`
   followed by its code. *observed* KBD-ALT-01.
+- Rule (`62`) with Alt is the exception: it sends `6D` alone, with no `6F`
+  before it, both with Alt held and after the right Alt latch. The latch
+  stays for the keys after it. *observed* KBD-ALT-06. *hypothesis*: whether
+  it also switches the ruler (the ruler is not observable through the
+  display model); the PAI's Home for Alt+Rule, which a controller makes
+  of `6D`, suggests not.
 - With Alt, function keys F2, F3, F8, F9 and F10 (`0F 17 3F 47 4F`) send
   nothing and leave no mode behind; F1 (`07`) starts a local function
   (§5) that takes the keys after it, except Reset, which still sends `7E`;
@@ -970,7 +976,7 @@ for the shift keys.
 | `03` (Print) | starts a local screen print; it is kept because local printing is set up in the baseline. *documented* that it is kept only then (3489 User's Guide, as cited in docs/keyboard.md) |
 | `09` (Record) | starts recording keystrokes; the status line says so |
 | `0A` (Play) | plays recorded keystrokes back |
-| `62` (Rule) | switches the ruler line on and off |
+| `62` (Rule) | switches the ruler line on and off; with Alt it sends `6D` (S-KBD-4) |
 | `19`, `39` (Alt) | modify other keys (S-KBD-4) |
 
 Alt with F1 (`07`) sends nothing either (KBD-ALT-02). Alt with

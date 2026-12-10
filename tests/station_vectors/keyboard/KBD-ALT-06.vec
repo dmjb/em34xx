@@ -1,0 +1,27 @@
+vector KBD-ALT-06
+title Alt with Rule (62) sends 6D alone, without the Alt prefix; so does Rule after the right Alt latch
+covers S-KBD-4 S-KBD-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 62                      # Rule alone
+keys 300
+expect keys none
+key down 19
+key tap 62                      # Alt held, Rule
+key up 19
+keys 300
+expect keys 6D
+key tap 62                      # Rule alone again: nothing
+keys 300
+expect keys none
+key tap 39                      # right Alt latch
+keys 100
+key tap 62
+keys 300
+expect keys 6D
+key tap 1C                      # the latch is still there
+keys 300
+expect keys 6F 11
