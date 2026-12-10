@@ -1447,21 +1447,185 @@ KeyResult Engine::wp_key_data(uint8_t c) {
     }
     if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);   // copy, move, delete: move the cursor, press Enter
     const int r = cursor_ / cols_;
-    text::TextLine* line = wp_line(r);
-    if (!line || line->text_protected() || line->input_inhibited()) return post_error(kErrProtected);
-    if (cells_[size_t(cursor_)].is_attribute()) return post_error(kErrProtected);
-    const int row_end = (r + 1) * cols_;
+    int f = 0, l = 0;
+    if (!wp_area(r, f, l)) return post_error(kErrProtected);
+    const int col = cursor_ % cols_;
+    const uint8_t here = cells_[size_t(cursor_)].ch;
+    if (col < f || col > l) return post_error(kErrProtected);
+    if (!insert_ && (here == 0x1C || here == 0x07)) return post_error(kErrWpReplace);   // instruction, format change
+    if (here >= 0x20 && here <= 0x3F) return post_error(kErrProtected);   // an attribute
+    std::vector<uint8_t> ch(cells_.size());
+    for (int a = 0; a < size(); ++a) ch[size_t(a)] = cells_[size_t(a)].ch;
+    std::vector<bool> mod(size_t(rows_), false);
+    mod[size_t(r)] = true;
+    const size_t width = size_t(l - f + 1);
+    std::vector<uint8_t> seq = wp_text(ch, r, f, l);
+    const size_t pos = size_t(col - f);
     if (insert_) {
-        int gap = cursor_;
-        while (gap < row_end && cells_[size_t(gap)].ch != kNull) ++gap;
-        if (gap >= row_end) return post_error(kErrInsertFull);
-        for (int a = gap; a > cursor_; --a) set_ch(a, cells_[size_t(a - 1)].ch);
+        if (pos > seq.size()) seq.resize(pos, kNull);
+        seq.insert(seq.begin() + std::ptrdiff_t(pos), c);
+    } else {
+        if (pos >= seq.size()) seq.resize(pos + 1, kNull);
+        seq[pos] = c;
     }
-    set_ch(cursor_, c);
-    line->f1 = uint8_t(line->f1 | 0x18);   // F1 bits 3 and 4: line and text body modified
-    if (cursor_ + 1 < row_end) set_cursor(cursor_ + 1);
+    const size_t after = pos + 1;   // offset of the position after the typed character
+    int to = r * cols_ + f + int(after);
+    auto next_start = [&](int row, size_t offset) {
+        int nf = 0, nl = 0;
+        return wp_area(row + 1, nf, nl) ? (row + 1) * cols_ + nf + int(offset) : r * cols_ + l;
+    };
+    if (seq.size() > width) {
+        // Insert pushed text past the right margin: the line breaks at its
+        // last blank that fits, and the rest spills to the next line.
+        size_t k = std::min(width, seq.size() - 1);
+        while (k > 0 && seq[k] != 0x40) --k;
+        if (k == 0) return post_error(kErrInsertFull);
+        std::vector<uint8_t> rest(seq.begin() + std::ptrdiff_t(k + 1), seq.end());
+        seq.resize(k + 1 <= width ? k + 1 : k);
+        wp_put(ch, r, f, l, seq);
+        if (const uint16_t e = wp_spill(ch, mod, r + 1, rest, 0)) return post_error(e);
+        if (after > k) to = next_start(r, after - (k + 1));
+    } else if (after == width) {
+        // The character went in the last column: the cursor goes on to the
+        // next line, and the word it ends, if it began on this line after a
+        // blank, goes with it (word spill).
+        size_t s = after;
+        if (c != 0x40) {
+            while (s > 0 && seq[s - 1] != 0x40 && seq[s - 1] != kNull) --s;
+            if (s == 0) s = after;   // one word the width of the line: nothing spills
+        }
+        std::vector<uint8_t> rest(seq.begin() + std::ptrdiff_t(s), seq.end());
+        seq.resize(s);
+        wp_put(ch, r, f, l, seq);
+        if (const uint16_t e = wp_spill(ch, mod, r + 1, rest, 0)) return post_error(e);
+        to = next_start(r, after - s);
+    } else {
+        wp_put(ch, r, f, l, seq);
+    }
+    wp_commit(ch, mod);
+    set_cursor(to);
     changed();
     return KeyResult::Accepted;
+}
+
+// A line's typing area: the columns between the margins of its scale line
+// (DEFINE SCALE LINE symbols 01 and 02, 1-based locations), or the whole
+// row without them [hypothesis: OfficeVision/400 puts its left
+// margin at 2, where its text starts, and its right margin at 74, the last
+// null before the attributes that end each line]. False for a row with no
+// host text line, or one the host protected or inhibited.
+bool Engine::wp_area(int row, int& first, int& last) const {
+    if (row < 0 || row >= rows_ || size_t(row) >= wp_.lines.size()) return false;
+    const text::TextLine& t = wp_.lines[size_t(row)];
+    if (t.row == 0 || t.text_protected() || t.input_inhibited()) return false;
+    first = 0;
+    last = cols_ - 1;
+    for (const text::ScaleLine& s : wp_.scale.lines) {
+        if (s.id != t.scale_line_id) continue;
+        for (const text::ScaleLine::Mark& m : s.marks) {
+            if (m.column < 1 || m.column > cols_) continue;
+            if (m.symbol == 0x01) first = m.column - 1;
+            if (m.symbol == 0x02) last = m.column - 1;
+        }
+    }
+    if (last < first) {
+        first = 0;
+        last = cols_ - 1;
+    }
+    return true;
+}
+
+// Puts `rest` at the start of `row`'s typing area, ahead of what is there
+// (with a blank between when both have text), breaking the line at its last
+// blank that fits and spilling what is left to the next line, and so on
+// [hypothesis, after FR 15-29's word wrap in DP fields]. A carrier return,
+// required carrier return or page end may only move into an empty line:
+// spilling it into text would join two paragraphs, which the controller
+// cannot do; that, a word wider than the line, or no line to spill into,
+// is error 0070.
+uint16_t Engine::wp_spill(std::vector<uint8_t>& ch, std::vector<bool>& mod, int row, std::vector<uint8_t> rest,
+                          int depth) const {
+    while (!rest.empty() && rest.back() == kNull) rest.pop_back();
+    if (rest.empty()) return 0;
+    int f = 0, l = 0;
+    if (depth > rows_ || !wp_area(row, f, l)) return kErrWpSpill;
+    const size_t width = size_t(l - f + 1);
+    std::vector<uint8_t> existing = wp_text(ch, row, f, l);
+    auto hard = [](uint8_t b) { return b == 0x03 || b == 0x06 || b == 0x0C; };
+    if (!existing.empty() && std::any_of(rest.begin(), rest.end(), hard)) return kErrWpSpill;
+    std::vector<uint8_t> seq = rest;
+    if (!existing.empty()) {
+        if (seq.back() != 0x40) seq.push_back(0x40);
+        seq.insert(seq.end(), existing.begin(), existing.end());
+    }
+    mod[size_t(row)] = true;
+    if (seq.size() <= width) {
+        wp_put(ch, row, f, l, seq);
+        return 0;
+    }
+    size_t k = std::min(width, seq.size() - 1);
+    while (k > 0 && seq[k] != 0x40) --k;
+    if (k == 0) return kErrWpSpill;
+    std::vector<uint8_t> tail(seq.begin() + std::ptrdiff_t(k + 1), seq.end());
+    seq.resize(k + 1 <= width ? k + 1 : k);
+    wp_put(ch, row, f, l, seq);
+    return wp_spill(ch, mod, row + 1, tail, depth + 1);
+}
+
+void Engine::wp_commit(const std::vector<uint8_t>& ch, const std::vector<bool>& mod) {
+    for (int a = 0; a < size(); ++a)
+        if (cells_[size_t(a)].ch != ch[size_t(a)]) set_ch(a, ch[size_t(a)]);
+    for (int row = 0; row < rows_; ++row)
+        if (mod[size_t(row)] && size_t(row) < wp_.lines.size())
+            wp_.lines[size_t(row)].f1 = uint8_t(wp_.lines[size_t(row)].f1 | 0x18);   // line and text body modified
+    refresh_attrs();
+}
+
+// The carrier return (New Line or Field Exit in WP mode) [hypothesis: FR
+// describes no WP editing]. In insert mode it puts a carrier return (03) at
+// the cursor and moves the rest of the line to the next one; in replace
+// mode it writes one only at or after the end of the line's text. Either
+// way the cursor goes to the start of the next line's typing area. Error
+// 0070 when what moves cannot go there.
+KeyResult Engine::wp_carrier_return() {
+    const int r = cursor_ / cols_;
+    int f = 0, l = 0;
+    if (!wp_area(r, f, l)) return post_error(kErrProtected);
+    const int col = std::max(cursor_ % cols_, f);
+    if (col > l) return post_error(kErrProtected);
+    std::vector<uint8_t> ch(cells_.size());
+    for (int a = 0; a < size(); ++a) ch[size_t(a)] = cells_[size_t(a)].ch;
+    std::vector<bool> mod(size_t(rows_), false);
+    std::vector<uint8_t> seq = wp_text(ch, r, f, l);
+    const size_t pos = size_t(col - f);
+    if (insert_ || pos >= seq.size()) {
+        if (pos > seq.size()) seq.resize(pos, kNull);
+        std::vector<uint8_t> rest(seq.begin() + std::ptrdiff_t(std::min(pos, seq.size())), seq.end());
+        seq.resize(pos);
+        seq.push_back(0x03);
+        mod[size_t(r)] = true;
+        wp_put(ch, r, f, l, seq);
+        if (const uint16_t e = wp_spill(ch, mod, r + 1, rest, 0)) return post_error(e);
+    }
+    wp_commit(ch, mod);
+    int nf = 0, nl = 0;
+    if (wp_area(r + 1, nf, nl)) set_cursor((r + 1) * cols_ + nf);
+    changed();
+    return KeyResult::Accepted;
+}
+
+std::vector<uint8_t> Engine::wp_text(const std::vector<uint8_t>& ch, int row, int first, int last) const {
+    // The typing area's contents up to its last non-null.
+    std::vector<uint8_t> out(ch.begin() + row * cols_ + first, ch.begin() + row * cols_ + last + 1);
+    while (!out.empty() && out.back() == kNull) out.pop_back();
+    return out;
+}
+
+void Engine::wp_put(std::vector<uint8_t>& ch, int row, int first, int last, const std::vector<uint8_t>& seq) const {
+    for (int c = first; c <= last; ++c) {
+        const size_t k = size_t(c - first);
+        ch[size_t(row * cols_ + c)] = k < seq.size() ? seq[k] : kNull;
+    }
 }
 
 const text::Table& Engine::wp_table(const text::TableSet& set) const {
@@ -1536,7 +1700,11 @@ KeyResult Engine::wp_finish_prompt(uint8_t locate) {
     static const uint8_t kF1[6] = {0x00, 0x01, 0x40, 0x04, 0x02, 0x08};
     wp_.reply_set = true;
     wp_.reply_f1 = fn <= 5 ? kF1[fn] : 0x00;
-    wp_.reply_start = (fn >= 3 && fn <= 5) ? wp_.prompt_start : -1;
+    // The start location is where the cursor was when the key was pressed,
+    // for every function [observed: with it zero, OfficeVision/400 answered
+    // a locate with "Cursor must be in body of text" and a Find did not move
+    // the cursor].
+    wp_.reply_start = wp_.prompt_start;
     wp_.reply_locate = locate;
     wp_.reply_aid = wp_.prompt_aid;
     wp_.reply_prompt.clear();
@@ -2525,6 +2693,7 @@ KeyResult Engine::key_function(Key key) {
             KeyResult r;
             if (wp_command_key(key == Key::Delete ? 0xFE : 0xFF, 0x00, r)) return r;
         }
+        if (wp_.prompt_fn == 0 && (key == Key::NewLine || key == Key::FieldExit)) return wp_carrier_return();
     }
     switch (key) {
     case Key::Attention:  // works locked or unlocked (FR 16.2.2)
@@ -2535,7 +2704,10 @@ KeyResult Engine::key_function(Key key) {
             restore_error_line();
             return KeyResult::Accepted;
         }
-        if (insert_) {
+        // In WP mode DEFINE PENDING OPERATIONS F1 bit 7 says whether Error
+        // Reset ends insert mode (0) or only the Insert key does (1) (FR
+        // 15-144).
+        if (insert_ && !(wp_.active && wp_.pending_defined && wp_.pending.insert_key_toggles())) {
             insert_ = false;
             changed();
             return KeyResult::Accepted;

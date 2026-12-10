@@ -33,7 +33,9 @@ enum OperatorError : uint16_t {
     kErrSignedNumeric = 0x0010,     // signed numeric field: 0-9 and Dup only [doc UG]
     kErrSignPosition = 0x0011,      // data keyed into the sign position [doc UG]
     kErrInsertFull = 0x0012,        // no room to insert [doc UG]
+    kErrWpSpill = 0x0070,           // WP mode: word spill or carrier return failed [doc UG]
     kErrWpCmdNotAllowed = 0x0071,   // WP mode: Cmd + a key with no function [OfficeVision/400's text: "CMD not allowed"; hyp]
+    kErrWpReplace = 0x0073,         // WP mode: typing over an instruction or format change [doc UG]
     kErrWpKeyInPrompt = 0x0074,     // WP mode: key not allowed during a command key function [OfficeVision/400's text; hyp]
     kErrWpNotFound = 0x0075,        // WP mode: locate found no such character [OfficeVision/400's text]
     kErrWpUndefinedKey = 0x0077,    // WP mode: function key not valid now (fake DP) [doc UG, FR 15-153]
@@ -247,7 +249,13 @@ private:
     bool wp_command_key(uint8_t key, uint8_t aid, KeyResult& result);
     void wp_end_prompt();
     KeyResult wp_finish_prompt(uint8_t locate);
-    KeyResult wp_send_text_aid(uint8_t aid);
+    bool wp_area(int row, int& first, int& last) const;
+    uint16_t wp_spill(std::vector<uint8_t>& ch, std::vector<bool>& mod, int row, std::vector<uint8_t> rest,
+                      int depth) const;
+    void wp_commit(const std::vector<uint8_t>& ch, const std::vector<bool>& mod);
+    std::vector<uint8_t> wp_text(const std::vector<uint8_t>& ch, int row, int first, int last) const;
+    void wp_put(std::vector<uint8_t>& ch, int row, int first, int last, const std::vector<uint8_t>& seq) const;
+    KeyResult wp_carrier_return();
     void check_continued_entry(uint16_t ffw, const std::vector<uint16_t>& fcws) const;   // FR 15-25
     void apply_cc0(uint8_t cc0);
     void apply_cc1(uint8_t cc1, int cursor_order);

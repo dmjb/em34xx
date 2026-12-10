@@ -544,7 +544,7 @@ TEST_CASE("a general prompt: the text on the prompt line, the answer after it, E
     CHECK(d[2] == 0xF1);
     const Bytes prompt_line = cat({{0x15, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("Goto?12")});
     CHECK(std::search(d.begin(), d.end(), prompt_line.begin(), prompt_line.end()) != d.end());
-    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x01, 0x00, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x35});
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x01, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, 0x00, 0x35});
     CHECK(h.row(16).empty());   // the prompt line as it was
 }
 
@@ -591,7 +591,7 @@ TEST_CASE("locate: system-assisted sends the character; otherwise the cursor mov
     REQUIRE(host.out.size() == 1);
     const Bytes d = host.take().data;
     CHECK(d[2] == 0x31);
-    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x40, 0x00, 0, 0, 0, 0, 0, 0, 0, eb("d")[0], 0x31});
+    CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x40, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, eb("d")[0], 0x31});
 
     Host local = editor();
     local.e.key_aid(Aid(0x31));
@@ -626,4 +626,115 @@ TEST_CASE("fake DP mode: the host's core and top row bits make Cmd keys error 00
     CHECK(h.e.key_command(eb("b")[0]) == KeyResult::Accepted);
     CHECK(h.e.key_aid(Aid(0x33)) == KeyResult::Error);   // top row bit 2: F3
     CHECK(h.e.indicators().error_code == 0x0077);
+}
+
+namespace {
+// Text lines as OfficeVision/400 writes them (attribute in column 1), with a
+// scale line putting the margins at columns 2 and 10: nine typing columns.
+Bytes narrow_line(uint8_t row, const Bytes& text) {
+    Bytes image = cat({{0x20}, text});
+    image.resize(10, 0x00);
+    image.push_back(0x20);
+    return text_line(0x00, row, image);
+}
+Host narrow(std::initializer_list<Bytes> lines) {
+    Host h(with_text());
+    std::vector<Bytes> ls(lines);
+    Bytes body{0x00, 0x80, 0x00, 0x08, 0x00, 0x03, 0x00, 0x02};
+    for (size_t k = 0; k < ls.size(); ++k) {
+        const Bytes l = narrow_line(uint8_t(3 + k), ls[k]);
+        body.insert(body.end(), l.begin(), l.end());
+    }
+    h.write(wsf({text_format(), scale_lines({{0x00, 0x01, 2, 0x01, 10, 0x02}}), sf(0x36, body)}));
+    REQUIRE(h.out.empty());
+    return h;
+}
+std::string text_of(const Host& h, int row) {   // columns 2-10
+    std::string s;
+    for (int c = 1; c <= 9; ++c) {
+        const uint8_t b = h.e.cell(row, c).ch;
+        const char32_t u = b >= 0x40 ? em34xx::ebcdic::CodePage::find("37")->to_unicode(b) : U'?';
+        s += b == 0x00 ? '_' : b == 0x03 ? '#' : b == 0x06 ? '%' : u < 0x80 ? char(u) : '?';
+    }
+    return s;
+}
+} // namespace
+
+TEST_CASE("word spill: a word typed into the last column moves to the next line") {
+    Host h = narrow({eb("ab cdefg"), {}});
+    for (int k = 0; k < 8; ++k) h.e.key_function(Key::CursorRight);   // column 10, the last
+    h.type("h");   // replace mode
+    CHECK(text_of(h, 2) == "ab ______");
+    CHECK(text_of(h, 3) == "cdefgh___");
+    CHECK(h.e.cursor_row() == 3);
+    CHECK(h.e.cursor_col() == 7);
+    h.type("i");
+    CHECK(text_of(h, 3) == "cdefghi__");
+}
+
+TEST_CASE("word spill: a blank in the last column moves only the cursor; a word the width of the line stays") {
+    Host h = narrow({eb("abcdefgh"), {}});
+    for (int k = 0; k < 8; ++k) h.e.key_function(Key::CursorRight);
+    h.type("i");
+    CHECK(text_of(h, 2) == "abcdefghi");
+    CHECK(text_of(h, 3) == "_________");
+    CHECK(h.e.cursor_row() == 3);
+    CHECK(h.e.cursor_col() == 1);
+}
+
+TEST_CASE("word spill in insert mode: the last word goes ahead of the next line's text, and on") {
+    Host h = narrow({eb("aa bb cc"), eb("dd ee ff"), {}});
+    h.e.key_function(Key::Insert);
+    h.type("yy");   // "yyaa bb cc": "cc" spills, pushing "ff" on
+    CHECK(text_of(h, 2) == "yyaa bb _");
+    CHECK(text_of(h, 3) == "cc dd ee ");
+    CHECK(text_of(h, 4) == "ff_______");
+    CHECK(h.e.cursor_row() == 2);
+    CHECK(h.e.cursor_col() == 3);
+}
+
+TEST_CASE("word spill: a paragraph end may not be pushed into text; error 0070, nothing changes") {
+    Host h = narrow({cat({eb("aa bb cc"), {0x03}}), eb("dd")});
+    h.e.key_function(Key::Insert);
+    CHECK(h.e.key_data(eb("x")[0]) == KeyResult::Error);
+    CHECK(h.e.indicators().error_code == 0x0070);
+    CHECK(text_of(h, 2) == "aa bb cc#");
+    CHECK(text_of(h, 3) == "dd_______");
+}
+
+TEST_CASE("carrier return: insert mode splits the line; replace mode ends it only after the text") {
+    Host h = narrow({eb("ab cd"), {}, {}});
+    h.e.key_function(Key::CursorRight);
+    h.e.key_function(Key::CursorRight);
+    h.e.key_function(Key::Insert);
+    h.e.key_function(Key::NewLine);
+    CHECK(text_of(h, 2) == "ab#______");
+    CHECK(text_of(h, 3) == " cd______");
+    CHECK(h.e.cursor_row() == 3);
+    CHECK(h.e.cursor_col() == 1);
+
+    Host r = narrow({eb("ab"), eb("cd")});
+    r.e.key_function(Key::FieldExit);   // within the text: only moves
+    CHECK(text_of(r, 2) == "ab_______");
+    CHECK(r.e.cursor_row() == 3);
+    r.e.key_function(Key::CursorRight);
+    r.e.key_function(Key::CursorRight);
+    r.e.key_function(Key::NewLine);     // after the text: ends the line
+    CHECK(text_of(r, 3) == "cd#______");
+}
+
+TEST_CASE("typing over an instruction or format change is error 0073") {
+    Host h = narrow({cat({{0x1C}, eb("ab")})});
+    CHECK(h.e.key_data(eb("x")[0]) == KeyResult::Error);
+    CHECK(h.e.indicators().error_code == 0x0073);
+}
+
+TEST_CASE("Error Reset leaves insert mode on when the host says only the Insert key toggles it") {
+    Host h = editor(0x81);   // insert on, toggled by the Insert key
+    CHECK(h.e.indicators().insert_mode);
+    h.e.key_function(Key::Reset);
+    CHECK(h.e.indicators().insert_mode);
+    Host r = editor(0x80);   // insert on, Error Reset ends it
+    r.e.key_function(Key::Reset);
+    CHECK_FALSE(r.e.indicators().insert_mode);
 }
