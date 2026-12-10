@@ -1,0 +1,26 @@
+vector KBD-ALT-05
+title A second Alt with F1 ends the local function the first one started
+covers S-KBD-4
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 07
+key up 19
+keys 500
+key tap 1C
+keys 300
+expect keys none
+key tap 11                      # Reset still reaches the controller
+keys 500
+expect keys 7E
+key down 19
+key tap 07
+key up 19
+keys 500
+expect keys none
+key tap 1C
+keys 300
+expect keys 11

@@ -134,6 +134,7 @@ the vector):
 | `expect length N` | the last response has N frames |
 | `expect busy-polls MIN MAX` | the last settle saw MIN to MAX busy answers before a clear one |
 | `expect silent-ms MIN MAX` | the last `await` waited MIN to MAX ms |
+| `expect answer-ms MIN MAX` | in the last `start`, the station first answered MIN to MAX ms after power-on |
 | `expect cursor ROW COL` | the cursor is shown at that cell |
 | `expect size ROWS COLS` | the screen shows that format |
 | `expect chars ROW COL P...` | the characters shown from that cell on match |
@@ -797,9 +798,10 @@ KBD-122-01 to KBD-122-07.
   followed by its code. *observed* KBD-ALT-01.
 - With Alt, function keys F2, F3, F8, F9 and F10 (`0F 17 3F 47 4F`) send
   nothing and leave no mode behind; F1 (`07`) starts a local function
-  (§5) that takes the keys after it; every other function key, upper row
-  included, sends `6F 51`, whichever key it is. *observed* KBD-ALT-03,
-  KBD-ALT-04.
+  (§5) that takes the keys after it, except Reset, which still sends `7E`;
+  a second Alt with F1 ends it; every other function key, upper row
+  included, sends `6F 51`, whichever key it is. *observed* KBD-ALT-03 to
+  KBD-ALT-05.
 - Position `39` is set make-only (S-KBD-5), so the station sees its press
   but never its release: once it has been pressed, every later key is sent
   with the `6F` prefix, and pressing `39` or `19` again does not end that.
@@ -816,8 +818,9 @@ KBD-122-01 to KBD-122-07.
 
 **S-KBD-7** The station holds key codes until the controller acknowledges
 them: up to 7. When an 8th arrives, the 7th held code is replaced by `FF`
-(overrun) and further keys are lost. Keys pressed before the first Set
-Mode are dropped. *observed* KBD-QUEUE-01 to KBD-QUEUE-03 (keys 30 ms apart,
+(overrun) and further keys are lost. Once the held codes have been
+acknowledged, keys are accepted again. Keys pressed before the first Set
+Mode are dropped. *observed* KBD-QUEUE-01 to KBD-QUEUE-04 (keys 30 ms apart,
 the controller silent meanwhile). *documented*: `FF` means keyboard
 overrun (PAI 2.4.3, as cited in docs/keyboard.md).
 
