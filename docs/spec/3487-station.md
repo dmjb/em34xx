@@ -47,7 +47,7 @@ Every requirement carries exactly one label:
 
 The reference is em34xx's 3487 model (`--model 3487`) running the 54G0010
 firmware. The firmware is the real one; the hardware around it is em34xx's
-model of the 3487 logic board (docs/bringup-3486.md). An observed fact is
+model of the 3487 logic board. An observed fact is
 therefore as good as the hardware model under it. Most facts here are
 decided by the firmware alone: what a command does to the buffer and the
 counters, which exception it raises, what a read returns. A few are shaped
