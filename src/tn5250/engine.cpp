@@ -255,7 +255,54 @@ void Engine::set_cursor(int addr) {
     if (cursor_ != addr) {
         cursor_ = addr;
         changed();
+        if (wp_.active) draw_scale_line(false);
     }
+}
+
+// The scale line: the controller draws it from DEFINE SCALE LINE on the row
+// DEFINE TEXT SCREEN FORMAT names; the host writes nothing there (FR 15-145,
+// 15-146) [observed: an OS/400 editor writes no line on that row]. It shows
+// the scale line whose ID the text line at the cursor carries [hypothesis:
+// TEXT LINE's scale line ID, Table 15-60], keeping the last one drawn when
+// the cursor is on no text line.
+//
+// FR names the symbols but not how they look. The engine draws them as EBCDIC
+// characters on a row of periods, as the editor's DP-mode ruler draws its
+// own [hypothesis]: < left margin, > right margin, T left tab, R right tab,
+// C centre tab, D decimal tab, comma and colon for those tabs, - an
+// inactive tab stop, v the centre of the margins, | the paper edge and P
+// the pitch. A location is a 1-based column [hypothesis: the editor's left
+// margin is at 2, the column its text starts in]. The offset is not applied
+// [hypothesis: the editor sends X'12' with its margin at 2, which no reading
+// of FR's offset fits]; nor is F bit 2 (tab stops off the display).
+void Engine::draw_scale_line(bool force) {
+    const text::ScreenFormat& f = wp_.format;
+    if (f.ll < 0x0B || f.scale_row == 0 || f.scale_row > rows_ || wp_.scale.lines.empty()) return;
+    int id = wp_.scale_shown;
+    const int r = cursor_ / cols_;
+    if (size_t(r) < wp_.lines.size() && wp_.lines[size_t(r)].row != 0)
+        id = wp_.lines[size_t(r)].scale_line_id;
+    if (id == wp_.scale_shown && !force) return;
+    const text::ScaleLine* line = nullptr;
+    for (const text::ScaleLine& l : wp_.scale.lines)
+        if (l.id == id) line = &l;
+    if (!line) {
+        if (!force && wp_.scale_shown >= 0) return;
+        line = &wp_.scale.lines.front();
+    }
+    static const uint8_t kGlyph[13] = {0x00, 0x4C, 0x6E, 0xE3, 0xD9, 0xC3, 0xC4,
+                                       0x6B, 0x7A, 0x60, 0xA5, 0x4F, 0xD7};
+    const int base = (f.scale_row - 1) * cols_;
+    set_ch(base, 0x20);
+    for (int c = 1; c < cols_; ++c) set_ch(base + c, 0x4B);
+    for (const text::ScaleLine::Mark& m : line->marks) {
+        if (m.column < 1 || m.column > cols_) continue;
+        if (m.symbol == 0x01 && (line->flags & 0x40)) continue;   // F bit 1
+        if (m.symbol == 0x02 && (line->flags & 0x80)) continue;   // F bit 0
+        set_ch(base + m.column - 1, kGlyph[m.symbol]);
+    }
+    wp_.scale_shown = line->id;
+    changed();
 }
 
 void Engine::relocate_cursor(int addr) {
@@ -1167,7 +1214,10 @@ void Engine::cmd_write_structured_field(const std::vector<uint8_t>& d, size_t& i
         switch (a.type) {
         case 0x70: break;
         case text::kTextScreenFormat: enter_wp_mode(a.format); break;
-        case text::kScaleLine: wp_.scale = a.scale; break;
+        case text::kScaleLine:
+            wp_.scale = a.scale;
+            draw_scale_line(true);
+            break;
         case text::kPendingOperations:
             // F1 bit 0 sets insert mode [observed: OfficeVision/400 sends it
             // on when the editor opens, and back as PENDING DATA reported it].
@@ -1270,6 +1320,7 @@ void Engine::write_text_screen(const text::WriteText& w) {
             set_cursor((wp_.home_row - 1) * cols_ + (wp_.home_col - 1));
         }
     }
+    draw_scale_line(false);   // the line at the cursor may name another scale line
     changed();
 }
 

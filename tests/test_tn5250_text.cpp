@@ -412,3 +412,55 @@ TEST_CASE("an editor screen: typing over an attribute is refused") {
     CHECK(h.e.key_data(eb("X")[0]) == KeyResult::Error);
     CHECK(h.e.cell(2, 0).ch == 0x20);
 }
+
+namespace {
+// DEFINE SCALE LINE: no RTL offset or offset, then each scale line as
+// {F, ID, location, symbol, ...}.
+Bytes scale_lines(std::initializer_list<Bytes> lines) {
+    Bytes body{0x00, 0x00, 0x00, 0x00};
+    for (const auto& l : lines) {
+        body.push_back(uint8_t(l.size() + 1));
+        body.insert(body.end(), l.begin(), l.end());
+    }
+    return sf(0x35, body);
+}
+} // namespace
+
+TEST_CASE("the scale line is drawn on the format's scale row") {
+    Host h(with_text());
+    h.write(wsf({text_format(), scale_lines({{0x00, 0x01, 2, 0x01, 5, 0x0C, 7, 0x03, 10, 0x0A, 12, 0x05, 20, 0x02}})}));
+    REQUIRE(h.out.empty());
+    CHECK(h.e.cell(1, 0).ch == 0x20);
+    CHECK(h.row(1).substr(0, 21) == " <..P.T..v.C.......>.");
+    CHECK(h.row(1).size() == 80);
+    CHECK(h.row(0).empty());
+}
+
+TEST_CASE("the scale line: F bits 0 and 1 hide the margins; other symbols as sent") {
+    Host h(with_text());
+    h.write(wsf({text_format(), scale_lines({{0xC0, 0x01, 2, 0x01, 3, 0x04, 4, 0x06, 5, 0x07, 6, 0x08,
+                                              7, 0x09, 8, 0x0B, 20, 0x02}})}));
+    CHECK(h.row(1).substr(0, 20) == " .RD,:-|............");
+}
+
+TEST_CASE("the scale line follows the scale line ID of the text line at the cursor") {
+    Host h(with_text());
+    Bytes other = text_line(0x00, 4, eb("Two"));
+    other[13] = 0x02;   // scale line ID 2
+    h.write(wsf({text_format(),
+                 scale_lines({{0x00, 0x01, 2, 0x01}, {0x00, 0x02, 4, 0x01}}),
+                 write_text(0x08, {text_line(0x00, 3, eb("One")), other})}));
+    REQUIRE(h.out.empty());
+    CHECK(h.row(1).substr(0, 5) == " <...");
+    h.e.key_function(Key::CursorDown);
+    CHECK(h.row(1).substr(0, 5) == " ..<.");
+    h.e.key_function(Key::CursorUp);
+    CHECK(h.row(1).substr(0, 5) == " <...");
+}
+
+TEST_CASE("no scale row, no scale line") {
+    Host h(with_text());
+    h.write(wsf({sf(0x34, {0x00, 0x00, 0x89}), scale_lines({{0x00, 0x01, 2, 0x01}})}));
+    REQUIRE(h.out.empty());
+    for (int r = 0; r < 24; ++r) CHECK(h.row(r).empty());
+}

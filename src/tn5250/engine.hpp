@@ -119,6 +119,7 @@ struct WpState {
     uint16_t home_row = 1;
     uint16_t home_col = 1;
     std::vector<text::TextLine> lines;
+    int scale_shown = -1;             // ID of the scale line drawn; -1 none
 };
 
 // The downloaded tables. FR keeps one set for the whole controller, shared by
@@ -229,6 +230,7 @@ private:
     void set_ch(int addr, uint8_t ch);
     void set_ext(int addr, uint8_t primary, uint8_t color);
     void set_cursor(int addr);
+    void draw_scale_line(bool force);
     void relocate_cursor(int addr);   // set_cursor, and end the field being keyed if it left it
     void refresh_attrs();
     void changed() { ++generation_; }
