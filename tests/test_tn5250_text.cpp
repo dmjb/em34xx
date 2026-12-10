@@ -542,7 +542,7 @@ TEST_CASE("a general prompt: the text on the prompt line, the answer after it, E
     CHECK(d[0] == 3);   // the cursor where it was in the text
     CHECK(d[1] == 1);
     CHECK(d[2] == 0xF1);
-    const Bytes prompt_line = cat({{0x15, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("Goto?12")});
+    const Bytes prompt_line = cat({{0x10, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("12")});
     CHECK(std::search(d.begin(), d.end(), prompt_line.begin(), prompt_line.end()) != d.end());
     CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x01, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, 0x00, 0x35});
     CHECK(h.row(16).empty());   // the prompt line as it was
@@ -729,12 +729,33 @@ TEST_CASE("typing over an instruction or format change is error 0073") {
     CHECK(h.e.indicators().error_code == 0x0073);
 }
 
+TEST_CASE("DEFINE PENDING OPERATIONS: the short form takes F2 80 (observed after a locate)") {
+    Host h(with_text());
+    h.write(wsf({text_format(), sf(0x33, {0x00, 0xF7, 0x80})}));
+    CHECK(h.out.empty());
+    CHECK(h.e.wp().pending.f2 == 0x80);
+}
+
 TEST_CASE("Error Reset leaves insert mode on when the host says only the Insert key toggles it") {
     Host h = editor(0x81);   // insert on, toggled by the Insert key
+    CHECK(h.e.indicators().insert_mode);
+    h.e.key_function(Key::Reset);
+    CHECK(h.e.indicators().insert_mode);
+    h.e.key_command(eb("q")[0]);   // an error keeps it too
     CHECK(h.e.indicators().insert_mode);
     h.e.key_function(Key::Reset);
     CHECK(h.e.indicators().insert_mode);
     Host r = editor(0x80);   // insert on, Error Reset ends it
     r.e.key_function(Key::Reset);
     CHECK_FALSE(r.e.indicators().insert_mode);
+}
+
+TEST_CASE("carrier return in insert mode before text that ends a paragraph, with text below: error 0070") {
+    Host h = narrow({cat({eb("ab cd"), {0x06}}), eb("next")});
+    h.e.key_function(Key::Insert);
+    h.e.key_function(Key::CursorRight);
+    h.e.key_function(Key::CursorRight);
+    CHECK(h.e.key_function(Key::NewLine) == KeyResult::Error);
+    CHECK(h.e.indicators().error_code == 0x0070);
+    CHECK(h.row(23) == " 0070");   // after the reverse-image attribute
 }

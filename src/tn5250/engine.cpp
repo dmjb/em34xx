@@ -1709,10 +1709,13 @@ KeyResult Engine::wp_finish_prompt(uint8_t locate) {
     wp_.reply_aid = wp_.prompt_aid;
     wp_.reply_prompt.clear();
     if (fn == 1) {
+        // Only the answer, not the prompt text before it [hypothesis:
+        // with the whole prompt line, OfficeVision/400's Find did not move
+        // the cursor, as if it searched for the prompt text too].
         const int pr = wp_prompt_row();
-        int last = cols_ - 1;
-        while (last >= 0 && cells_[size_t(pr * cols_ + last)].ch == kNull) --last;
-        for (int c = 0; c <= last; ++c) wp_.reply_prompt.push_back(cells_[size_t(pr * cols_ + c)].ch);
+        int last = (pr + 1) * cols_ - 1;
+        while (last >= wp_.prompt_input && cells_[size_t(last)].ch == kNull) --last;
+        for (int a = wp_.prompt_input; a <= last; ++a) wp_.reply_prompt.push_back(cells_[size_t(a)].ch);
     }
     const uint8_t aid = fn == 2 ? wp_.prompt_aid : uint8_t(Aid::Enter);
     wp_end_prompt();
@@ -2256,7 +2259,11 @@ KeyResult Engine::post_error(uint16_t code) {
     enter_error_state();
     const int row = error_row();
     error_code_ = code;
-    insert_ = false;
+    // An error ends insert mode, except in WP mode when DEFINE PENDING
+    // OPERATIONS says only the Insert key toggles it (FR 15-144) [observed:
+    // otherwise OfficeVision/400's insert mark goes after a word spill
+    // error and Error Reset does not bring it back].
+    if (!(wp_.active && wp_.pending_defined && wp_.pending.insert_key_toggles())) insert_ = false;
     hex_ = 0;
     ++alarms_;
     // Show the code on the error line: reverse-image attribute, four

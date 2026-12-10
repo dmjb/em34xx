@@ -170,10 +170,12 @@ uint32_t parse_pending_operations(const uint8_t* p, size_t ll, Screen s, Pending
         po.start_col = be16(p + 12);
         if (po.f2 == 0x80 && (po.start_row < 1 || po.start_row > s.rows || po.start_col < 1 || po.start_col > s.cols))
             return kSfParameter;
-    } else if (p[6] != 0x00) {
-        // The short form still has its F2 position: LL 7 = 4 + P + F1 + F2.
-        // FR lists only 00 and 80 for it, and 80 needs the start location.
-        return kSfParameter;
+    } else {
+        // The short form still has its F2 position: LL 7 = 4 + P + F1 + F2,
+        // 00 or 80 [observed: OfficeVision/400 sends 80 in the short form
+        // after a locate, with no start location].
+        po.f2 = p[6];
+        if (po.f2 != 0x00 && po.f2 != 0x80) return kSfParameter;
     }
     out = po;
     return 0;
