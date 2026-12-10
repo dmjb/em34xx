@@ -1,0 +1,21 @@
+vector LOC-PRT-01
+title Local screen print with the default printer (4201/4202): set-up, 24 rows of 80 characters, form feed
+covers S-LOC-8
+level 54G0010
+skip fake
+start online 0
+wait 1500
+send 15 00 00 11 06 C8 C5 D3 D3 D6 40   # HELLO
+settle
+wait 600
+expect printed reset
+key tap 03                      # Print: the print prompt
+wait 1000
+key tap 58                      # Enter: print
+wait 15000
+expect printed length 2615
+expect printed contains 1B 3D 00 00 1B 3D 4B 02
+expect printed contains 1B 5B 54 05 00 00 00 03 52 00
+expect printed contains 1B 41 0C 1B 32
+expect printed contains 1B 57 00 12 1B 49 04 1B 36 48 45 4C 4C 4F 20 20 20
+expect printed ends 20 20 0D 0A 0C

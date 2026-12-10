@@ -1,0 +1,15 @@
+vector LOC-DIM-01
+title The key that ends auto dim is not sent
+covers S-LOC-2 S-LOC-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+wait 620000                     # more than the default 10 minutes
+keys 100
+key tap 1C
+keys 800
+expect keys none
+key tap 32
+keys 800
+expect keys 05

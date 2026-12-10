@@ -1,0 +1,30 @@
+vector LOC-ERR-01
+title Operator error codes on the status line; the next key clears one and is sent
+covers S-LOC-7
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key down 19
+key tap 11                      # Alt+Reset
+key up 19
+keys 300
+expect keys none
+expect statusline 28 F9 F0 F1 F5
+key tap 1C
+keys 300
+expect keys 11
+expect statusline 28 40 40 40 40
+key down 19
+key tap 67                      # Alt+67
+key up 19
+keys 300
+expect statusline 28 F9 F0 F3 F2
+key tap 1C
+keys 300
+key down 19
+key tap 6F                      # Jump with one session
+key up 19
+keys 300
+expect statusline 28 F9 F0 F3 F0

@@ -109,6 +109,11 @@ Controller steps:
 | --- | --- |
 | `start power [A]` | power the station on (with the saved setup, station address `A`, default 0) and poll every 500 ms until it answers. The answer is the last response. |
 | `start online [A]` | `start power`, then send Set Mode `13 00` and settle |
+| `start boot MS` | power the station on and let MS ms pass with the line silent (no answer needed) |
+| `restart power\|online [A]`, `restart boot MS` | as `start`, after a power cycle that keeps what the station has saved (its setup) |
+| `address A` | talk to station address A from now on |
+| `printer ready\|busy\|absent` | the printer on the station's printer port takes bytes, is not ready, or is not there (default ready) |
+| `type CODE...` | tap each key position in turn, 150 ms apart |
 | `send B...` | send one message. Each word is a data byte; the first frame carries the station address, the last one address 7. A word `DD/A` sets the address explicitly. |
 | `poll [noack] [rlpe]` | send a poll: `30` (acknowledge), `10` with `noack`, `+40` with `rlpe` |
 | `settle [N] [noack]` | poll until busy is clear, at most N polls (default 100), 1 ms apart |
@@ -134,7 +139,6 @@ the vector):
 | `expect length N` | the last response has N frames |
 | `expect busy-polls MIN MAX` | the last settle saw MIN to MAX busy answers before a clear one |
 | `expect silent-ms MIN MAX` | the last `await` waited MIN to MAX ms |
-| `expect answer-ms MIN MAX` | in the last `start`, the station first answered MIN to MAX ms after power-on |
 | `expect cursor ROW COL` | the cursor is shown at that cell |
 | `expect size ROWS COLS` | the screen shows that format |
 | `expect chars ROW COL P...` | the characters shown from that cell on match |
@@ -145,6 +149,9 @@ the vector):
 | `expect keys P...\|none` | the codes the last `keys` step collected |
 | `expect keyboard set\|typematic XX`, `expect keyboard mode CODE N` | how the station has set up its keyboard (§4) |
 | `expect sound alarm\|click\|none`, `expect sound-reset` | sound since the last sound check |
+| `expect printed reset\|none\|length N` | the bytes sent to the printer port since the last `reset`: forget them, there are none, there are N |
+| `expect printed contains P...`, `expect printed ends P...` | those bytes contain, or end with, a run matching the patterns |
+| `expect answer-ms MIN MAX` | in the last `start`, the station first answered MIN to MAX ms after power-on |
 
 A pattern is `XX` (that byte), `XX/MM` (the byte under mask MM equals XX
 under MM), `..` (any byte) or `!P` (anything that does not match P). Screen expectations hold if they are met
@@ -861,7 +868,185 @@ and is observed by looking at the rendered screen only.
 
 ## 5. Local functions
 
-(Not yet written.)
+What the station does on its own: its setup, the sessions it offers, the
+keys it keeps (S-KBD-6), its operator error codes and its printer port.
+The setup's screens and how they are navigated are not specified: an
+implementation may hold the same settings any way it likes. What is
+specified is each setting's values, its default, and what it changes that
+a controller or an operator can see. The vectors drive the reference's own
+setup screens to change a setting; those key sequences are not part of
+the requirements.
+
+### 5.1 Setup
+
+**S-LOC-1** The station has two setups:
+- **Offline Setup**, entered by holding the Setup key (`01`) while the
+  station powers on, and shown by a new unit that has no station address
+  yet. It holds the settings that decide how the station presents itself
+  on the cable (§5.3) and the serial number. Leaving it restarts the
+  station, which then answers with power-on status.
+- **Online Setup**, opened by the Setup key at any other time, also while
+  the station is on line. It holds the display, printer, keyboard and
+  calculator settings, and shows the offline settings read-only.
+
+*observed* LOC-MODE-01 (Offline Setup, then power-on status), LOC-TYPM-01
+(Online Setup while on line); a new unit stopping in Offline Setup was
+observed in making the baseline setup (§0.5). What the menus show was
+observed on the rendered screen. *hypothesis*: whether the sessions keep
+answering polls while Online Setup is shown.
+
+**S-LOC-2** The settings, their values (default first in **bold** where
+the baseline setup did not change it) and what each was seen to change.
+Settings marked "not observed" are listed so that an implementation keeps
+them; their effect is a hypothesis.
+
+Offline settings:
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| Terminal mode | **one display**, two displays, display and printer, two displays and printer | which addresses answer (S-LOC-3). *observed* LOC-MODE-01 to LOC-MODE-04 |
+| First display address | 0-6; a new unit has none and stays in Offline Setup until one is set | the station address (S-LINK-1). *observed* LINK-ADDR-01 |
+| Second display address | 0-6, not the first one; only in the two-display modes | *observed* LOC-MODE-01 |
+| Printer address | 0-6, not a display address; only in the printer modes | *observed* LOC-MODE-03, LOC-MODE-04 |
+| Printer model | **4201/4202**; 4201-3, 4202-3, 4207/4208, 4072, 4216-010, 4212, 5201, 5202/5204, 4019, 4029, 4226, 2380/2381, 2390/2391, HP ThinkJet, HP LaserJet III | what the station sends to its printer port (S-LOC-8). Only the default is observed |
+| Display character set | **country specific**, multinational | with the U.S. keyboard, country specific shows code page 037 (S-DSP-5). Multinational shows code page 500: the seven codes `4A 4F 5A 5F B0 BA BB` change character, the cells keep their codes, and no identification answer changes. *observed* LOC-CS-01; the glyphs by comparing the rendered screens |
+| 132 column screen | **enable**, disable | nothing seen: with disable, Write Control Data still selects 27x132. *observed* LOC-132-01 |
+| Printer emulation | 5256, 4214, 3812 SCS | offered only in the printer modes. Not observed; *hypothesis*: what the printer session (S-LOC-9) emulates |
+| Column separators, super/subscript, symbol code page (899, 437) | | offered only in other modes or units. Not observed |
+| ASCII printer type | **standard**, user defined (with an ID 00-99) | not observed |
+| Program download ID | **00**-99 | not observed |
+| Serial number | nine positions, each 0-9 or A-Z: two for the plant of manufacture, seven for the serial | the vital product data: the serial in bytes 23-29, the plant in bytes 32-33 (S-ID-2). *observed* LOC-SER-01 |
+
+Online settings:
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| Alarm volume | off, 1, 2, **3**, 4, high | not observable (S-DSP-10) |
+| Cursor style | **underline**, block | not observable through the display model |
+| Cursor blink | yes, **no** | not observable through the display model |
+| Row/column indicator | **on**, off | off: the cursor position is not shown on the status line (S-DSP-8). *observed* LOC-ROWCOL-01 |
+| Rule line: style, intensified, follows cursor | **horizontal**, vertical, cross; yes, **no**; **yes**, no | the ruler of the Rule key (S-LOC-6). Not observable through the display model |
+| Auto dim, delay | **yes**, no; 5, **10**, 20 minutes | after the delay without a key the screen goes dark; the key that brings it back is not sent. *observed* LOC-DIM-01; the dark screen on the rendered screen |
+| Extended display | **off**, PS, ECB1, ECB2 | no identification answer changes. *observed* LOC-EXT-01. Otherwise not observed |
+| Split screen format, reverse image | | offered only in other modes or units. Not observed |
+| Lines per inch | 3, 4, **6**, 8 | the line spacing of local prints (S-LOC-8). *observed* LOC-PRT-01, LOC-PRT-03 |
+| Characters per inch | 5, 6, 8.5, **10**, 12, 17, proportional | local prints. Only the default observed |
+| Print quality; character width; character height | **draft**, letter, enhanced; standard, double; **standard**, double | local prints. Only the defaults observed |
+| Print key | **local**, system | system: the Print key is sent to the controller as `6E` (with Shift `57 6E D7`) and prints nothing; local: it starts a local print (S-LOC-8). *observed* LOC-PKEY-01, LOC-PRT-01 |
+| Trim border; form feed after print | intensify, **normal**; **yes**, no | local prints. Only the defaults observed |
+| Keyboard clicker, volume | **yes**, no; off, 1, 2, **3**, 4, high | not observable |
+| Typematic rate and delay | **normal**, fast; short, **normal**, long | the keyboard's typematic setting (S-KBD-5): rate normal `0C`, fast `04`, plus delay short `00`, normal `20`, long `60`. *observed* LOC-TYPM-01 to LOC-TYPM-04, KBD-MODES-01 |
+| Calculator decimal point | **period**, comma | the calculator (S-LOC-6). Not observed |
+
+**S-LOC-4** Every setting is kept over a power cycle, and so are keystroke
+recordings (S-LOC-6). *observed* LOC-TYPM-01 to LOC-TYPM-04, LOC-ROWCOL-01,
+LOC-REC-01.
+
+### 5.2 Sessions and addresses
+
+**S-LOC-3** The terminal mode decides which station addresses answer:
+
+| Mode | Answers at |
+| --- | --- |
+| one display | the first display address |
+| two displays | the first and the second display address |
+| display and printer | the first display address and the printer address |
+| two displays and printer | both display addresses and the printer address |
+
+Each display address is a complete display station as §1-§4 and §6
+describe it, with its own buffer, counters, exception, Set Mode and
+keystroke queue: both answer power-on status at first, and both give model
+ID `24`. Only one display session is on the screen at a time; the keyboard
+belongs to the session on the screen, and keys never go to the other one.
+*observed* LOC-MODE-01, LOC-MODE-02, LOC-MODE-04.
+
+**S-LOC-5** In the two-display modes, Jump (Alt with `6F`) shows the other
+session and gives it the keyboard. Column 1 of the status line shows `2`
+while the second session is on the screen. The system available symbol
+(S-DSP-8) is shown while the session on the screen is being polled.
+*observed* LOC-MODE-02; the system available symbol by probing only.
+*hypothesis*: what column 1 shows for the first session (it was blank).
+
+### 5.3 Keys the station keeps
+
+**S-LOC-6** What the kept keys (S-KBD-6) do:
+- **Setup** (`01`): Online Setup (S-LOC-1).
+- **Print** (`03`): with the print key setting at local, a prompt on the
+  status line; Enter then prints the screen on the printer port (S-LOC-8).
+  At system it is sent instead (S-LOC-2).
+- **Record** (`09`), then a function key (F1-F12): records into that key.
+  The status line shows that recording is on, the room left (1500 at
+  first) and the key. The keys typed meanwhile still go to the
+  controller. Record again ends the recording. A key other than a
+  function key after Record is refused with code 9003. *observed*
+  LOC-REC-01 (F1), LOC-REC-02. *hypothesis*: F2-F12 alike (the status
+  line shows twelve places).
+- **Play** (`0A`), then a function key: sends that key's recording to the
+  controller, as if typed. *observed* LOC-REC-01.
+- **Alt with F1**: the calculator, on the status line, until Alt with F1
+  again (S-KBD-4). How it calculates is not specified (open questions).
+- **Rule** (`62`): nothing is sent (S-KBD-6). *hypothesis*: it switches a
+  ruler line on and off, shaped by the rule line settings (S-LOC-2); the
+  display model does not show it.
+- **Jump** (Alt with `6F`): S-LOC-5; with one display session it gives
+  code 9030.
+- The key that ends auto dim is not sent (S-LOC-2). *observed* LOC-DIM-01.
+
+**S-LOC-7** Operator error codes: a four-digit number at columns 28-31 of
+the status line. The next key clears it and is then handled as usual (sent
+to the controller, if it is sent at all). Seen so far:
+
+| Code | When |
+| --- | --- |
+| 9003 | Record followed by a key that is not a function key |
+| 9015 | Alt with Reset (`11`) |
+| 9030 | Jump with only one display session |
+| 9032 | Alt with `67` (change screen format) |
+
+*observed* LOC-ERR-01, LOC-REC-02. *hypothesis*: the meanings; other codes
+exist.
+
+### 5.4 The printer port
+
+**S-LOC-8** A local print (Print, then Enter) sends the screen to the
+parallel printer port. With the default printer model (4201/4202) the
+station sends:
+1. two character downloads (the Proprinter command `ESC =`): the first
+   empty, the second of 587 bytes. Their content is not given here (open
+   questions);
+2. printer set-up: code page 850 (`ESC [ T` with `03 52`), a font
+   selection (`ESC [ I`), the line spacing (`ESC A n`, n/72 inch: `0C`
+   for 6 lines per inch, `09` for 8; then `ESC 2`), double width and
+   height off, 10 characters per inch (`DC2`), draft quality (`ESC I 04`)
+   and the second character set (`ESC 6`);
+3. each of the screen's rows as 80 characters in ASCII, followed by CR LF;
+4. a form feed (form feed after print: yes).
+
+2615 bytes in all for a 24x80 screen. A print waits while the printer is
+not ready and goes out when it is ready. With no printer attached the
+prompt stays on the status line. *observed* LOC-PRT-01 to LOC-PRT-03 (text
+`HELLO` and spaces; the set-up bytes); no printer only by probing.
+*hypothesis*: that the screen's EBCDIC characters are converted to code
+page 850, which was observed only for capital letters and space; the set-up
+for other printer models and other settings.
+
+**S-LOC-9** In the printer modes the printer address answers polls as a
+station of its own: power-on status until Set Mode; then a poll answers
+two frames with `10` in the second, and Read Device ID (`0C`) answers
+`2C`. *observed* LOC-MODE-03. What else the printer session accepts (the
+5250 printer protocol and the emulations of S-LOC-2) is not specified
+(open questions).
+
+### 5.5 Pointing device and test
+
+**S-LOC-10** The 3487 has a port for a pointing device. Its behaviour is
+not observable with the reference; nothing is specified (open questions).
+
+**S-LOC-11** Offline Setup offers a workstation test. Its screen shows the
+machine type 3487 (not 3477, compare S-ID-3), the serial number, the
+firmware level, the keyboard's ID bits and samples of the character set
+and of each attribute; Reset ends it. *observed* on the rendered screen
+only.
 
 ## 6. Identification
 

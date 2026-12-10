@@ -125,3 +125,24 @@ with more vectors or with the IBM documents.
 - The keystroke queue (7 codes) was measured with keys 30 ms apart and
   the line silent. Is the limit the same when the controller polls without
   acknowledging?
+
+## Local functions
+
+- The printer session (S-LOC-9): the 5250 printer protocol it accepts, its
+  status and IDs, and what the printer emulation setting (5256, 4214,
+  3812 SCS) changes.
+- Local print: what the two character downloads hold (the reference sends
+  firmware-defined patterns; an implementation needs patterns of its own
+  for the characters the printer lacks), the EBCDIC to code page 850
+  conversion beyond capital letters, and the streams for the other printer
+  models and print settings.
+- The calculator: its keys, its display on the status line, code 9061 seen
+  while using it, and the decimal point setting.
+- The pointing device: nothing observed.
+- The rule line, cursor style and blink, auto dim's dark screen, alarm and
+  clicker volume: not shown by the display or sound models.
+- Settings with no effect seen: 132 column screen (disable), extended
+  display (PS, ECB1, ECB2), program download ID, ASCII printer type.
+- Other operator error codes and their meanings.
+- Whether the sessions keep answering polls while Online Setup is shown,
+  and what the controller sees when an offline setting is changed.

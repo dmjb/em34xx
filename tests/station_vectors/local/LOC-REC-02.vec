@@ -1,0 +1,14 @@
+vector LOC-REC-02
+title Record rejects a letter as the place to record into (code 9003)
+covers S-LOC-6 S-LOC-7
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 09
+wait 500
+key tap 1C
+keys 500
+expect keys none
+expect statusline 28 F9 F0 F0 F3

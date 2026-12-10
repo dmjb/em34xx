@@ -1,0 +1,31 @@
+vector LOC-PRT-03
+title Lines per inch 8 changes the line spacing the station sets
+covers S-LOC-2 S-LOC-8
+level 54G0010
+skip fake
+# In the setup screens, 60 moves down, 63 up, 6A to the next choice, 61 to
+# the one before, and space (29) selects. The key sequences only drive the
+# reference's own setup; an implementation sets the same values its own way.
+start online 0
+wait 1500
+key tap 01                      # Setup: Online Setup
+wait 800
+key tap 6A
+wait 200
+key tap 6A
+wait 200
+key tap 58                      # Setup printer
+wait 800
+type 6A 6A 6A 29                # Lines per inch: 8
+wait 300
+key tap 17                      # F3: save and exit
+wait 1500
+key tap 17                      # F3: leave Online Setup
+wait 1500
+expect printed reset
+key tap 03
+wait 1000
+key tap 58
+wait 15000
+expect printed contains 1B 41 09 1B 32
+expect printed ends 20 20 0D 0A 0C

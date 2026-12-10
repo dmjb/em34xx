@@ -1,0 +1,17 @@
+vector LOC-PRT-02
+title A print waits while the printer is not ready, and goes out when it is
+covers S-LOC-8
+level 54G0010
+skip fake
+start online 0
+wait 1500
+printer busy
+expect printed reset
+key tap 03
+wait 1000
+key tap 58
+wait 5000
+expect printed none
+printer ready
+wait 15000
+expect printed length 2615

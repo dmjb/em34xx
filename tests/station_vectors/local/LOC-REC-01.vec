@@ -1,0 +1,36 @@
+vector LOC-REC-01
+title Record into F1, then Play F1 sends the recorded keys again, also after a power cycle
+covers S-LOC-6
+level 54G0010
+skip fake
+start online 0
+wait 1500
+keys 100
+key tap 09                      # Record
+wait 300
+key tap 07                      # into F1
+wait 300
+expect statusline 52 D9 F1 F5 F0 F0 40 C6 F1   # "R1500 F1"
+keys 100
+key tap 1C
+keys 300
+expect keys 11
+key tap 32
+keys 300
+expect keys 05
+key tap 09                      # Record: end
+keys 500
+expect statusline 52 40 40 40 40 40 40 40 40
+key tap 0A                      # Play
+wait 300
+key tap 07                      # F1
+keys 3000
+expect keys 11 05
+restart online 0
+wait 1500
+keys 100
+key tap 0A
+wait 300
+key tap 07
+keys 3000
+expect keys 11 05

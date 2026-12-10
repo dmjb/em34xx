@@ -166,7 +166,17 @@ public:
     virtual const char* name() const = 0;
     // Power the station on and wait until it answers a poll at `addr`; the
     // first answer becomes the last response. False if it never answers.
-    virtual bool power_on(uint8_t addr, std::string& error) = 0;
+    // Power on and poll until the station answers. With boot_ms > 0, power on
+    // and let boot_ms pass with the line silent instead (no answer needed).
+    virtual bool power_on(uint8_t addr, std::string& error, unsigned boot_ms = 0) = 0;
+    // Power off, keeping what the station saved, and on again (as power_on).
+    virtual bool power_cycle(uint8_t addr, std::string& error, unsigned boot_ms = 0) {
+        return power_on(addr, error, boot_ms);
+    }
+    // Bytes the station sent to its printer port since the last call; a
+    // printer that is not ready takes none.
+    virtual std::vector<uint8_t> take_printed() { return {}; }
+    virtual void set_printer(bool attached, bool ready) { (void)attached, (void)ready; }
     // Send one message; returns the station's response, if any.
     virtual std::optional<TwinaxMessage> transact(const TwinaxMessage& msg) = 0;
     // Let `ms` of station time pass with the line idle.
@@ -232,6 +242,22 @@ public:
     Station::Sound s;
 };
 
+class CapturePrinter : public ParallelDevice {
+public:
+    void strobe(uint8_t data) override { bytes.push_back(data); }
+    void init() override { ++inits; }
+    ParallelStatus status() const override {
+        ParallelStatus st;
+        st.busy = !ready;
+        st.selected = ready;
+        st.error = !ready;
+        return st;
+    }
+    std::vector<uint8_t> bytes;
+    unsigned inits = 0;
+    bool ready = true;
+};
+
 class Emulated3487 : public Station {
 public:
     Emulated3487(std::string rom_dir, std::string nvram, std::string variant, std::string keyboard, std::string layout)
@@ -243,7 +269,7 @@ public:
     }
     const char* name() const override { return "3487"; }
 
-    bool power_on(uint8_t addr, std::string& error) override {
+    bool power_on(uint8_t addr, std::string& error, unsigned boot_ms = 0) override {
         const Model* model = find_model("ibm-3487");
         if (!model) {
             error = "no 3487 model in this build";
@@ -253,7 +279,9 @@ public:
         opt.variant = variant_;
         if (!keyboard_.empty()) opt.keyboard_type = keyboard_;
         if (!layout_.empty()) opt.keyboard_layout = layout_;
-        if (!nvram_src_.empty()) {
+        if (!nvram_src_.empty() && reuse_nvram_) {
+            opt.nvram_path = nvram_copy_;
+        } else if (!nvram_src_.empty()) {
             // Every vector starts from the same saved setup; the firmware may
             // write to its copy.
             nvram_copy_ = (fs::temp_directory_path() / ("em34xx-vec-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".nvram")).string();
@@ -279,11 +307,16 @@ public:
         host_ = host.get();
         machine_->set_line_host(std::move(host));
         machine_->set_audio_sink(&sound_);
+        if (printer_attached_) machine_->set_parallel_device(&printer_);
         machine_->reset();
         display_ = dynamic_cast<DisplayController*>(machine_->find_device("display"));
         if (auto* sys = dynamic_cast<SystemGateArray*>(machine_->find_device("system")))
             keyboard_dev_ = &sys->keyboard_interface().keyboard();
 
+        if (boot_ms) {
+            idle(boot_ms);
+            return true;
+        }
         // A controller looks for an absent station every 500 ms.
         const uint64_t limit = 120'000'000'000ull;
         while (host_->now_ns < limit) {
@@ -349,6 +382,28 @@ public:
         return k;
     }
 
+    bool power_cycle(uint8_t addr, std::string& error, unsigned boot_ms = 0) override {
+        if (machine_ && machine_->nvram() && !nvram_copy_.empty()) {
+            if (!machine_->nvram()->nv_save(nvram_copy_, error)) return false;
+        }
+        machine_.reset();
+        reuse_nvram_ = !nvram_copy_.empty();
+        const bool ok = power_on(addr, error, boot_ms);
+        reuse_nvram_ = false;
+        return ok;
+    }
+
+    std::vector<uint8_t> take_printed() override {
+        std::vector<uint8_t> t;
+        t.swap(printer_.bytes);
+        return t;
+    }
+    void set_printer(bool attached, bool ready) override {
+        printer_attached_ = attached;
+        printer_.ready = ready;
+        if (machine_) machine_->set_parallel_device(attached ? &printer_ : nullptr);
+    }
+
     Sound take_sound() override {
         const Sound t = sound_.s;
         sound_.s = Sound{};
@@ -385,6 +440,8 @@ private:
     std::string rom_dir_, nvram_src_, variant_, keyboard_, layout_, nvram_copy_;
     Set3Keyboard* keyboard_dev_ = nullptr;
     SoundCounter sound_;
+    CapturePrinter printer_;
+    bool printer_attached_ = true, reuse_nvram_ = false;
     std::unique_ptr<Machine> machine_;
     VectorHost* host_ = nullptr;
     DisplayController* display_ = nullptr;
@@ -394,7 +451,7 @@ private:
 class Fake : public Station {
 public:
     const char* name() const override { return "fake"; }
-    bool power_on(uint8_t addr, std::string&) override {
+    bool power_on(uint8_t addr, std::string&, unsigned = 0) override {
         test::FakeStationOptions o;
         o.model_id = 0x24;
         o.keyboard_id = 0x82;
@@ -565,9 +622,16 @@ private:
         const std::string& op = w[0];
         bool ok = true;
         if (op == "start") {
-            if (w.size() < 2) return fatal("start power|online [address]");
-            addr_ = w.size() > 2 ? uint8_t(std::stoi(w[2])) : 0;
+            if (w.size() < 2) return fatal("start power|online [address] | start boot MS");
             std::string error;
+            if (w[1] == "boot") {   // start boot MS: power on, the line silent for MS ms
+                if (w.size() != 3) return fatal("start boot MS");
+                addr_ = 0;
+                if (!st_.power_on(addr_, error, unsigned(std::stoul(w[2])))) return fatal(error);
+                last_.reset();
+                return true;
+            }
+            addr_ = w.size() > 2 ? uint8_t(std::stoi(w[2])) : 0;
             if (!st_.power_on(addr_, error)) return fatal(error);
             if (auto* e = dynamic_cast<Emulated3487*>(&st_)) {
                 last_ = e->first_;
@@ -687,9 +751,55 @@ private:
             st_.idle(unsigned(std::stoul(w[1])));
             return true;
         }
+        if (op == "restart") {   // restart power|online [A] | restart boot MS: power-cycle, keeping the saved setup
+            if (w.size() < 2) return fatal("restart power|online [A] | restart boot MS");
+            std::string error;
+            const bool boot = w[1] == "boot";
+            if (!boot) addr_ = w.size() > 2 ? uint8_t(std::stoi(w[2])) : 0;
+            if (!st_.power_cycle(addr_, error, boot ? unsigned(std::stoul(w.at(2))) : 0)) return fatal(error);
+            if (boot) {
+                last_.reset();
+                return true;
+            }
+            if (auto* e = dynamic_cast<Emulated3487*>(&st_)) last_ = e->first_;
+            record("power-up poll", last_);
+            if (w[1] == "online") {
+                record("set mode", st_.transact(TwinaxMessage{TwinaxFrame{0x13, addr_}, TwinaxFrame{0x00, 7}}));
+                return settle(s, 100, 0x30);
+            }
+            return true;
+        }
+        if (op == "address") {   // address A: talk to station address A from now on
+            if (w.size() != 2) return fatal("address A");
+            addr_ = uint8_t(std::stoi(w[1]));
+            return true;
+        }
+        if (op == "printer") {   // printer attached|ready|busy|absent
+            if (w.size() != 2) return fatal("printer attached|ready|busy|absent");
+            st_.set_printer(w[1] != "absent", w[1] == "attached" || w[1] == "ready");
+            return true;
+        }
+        if (op == "type") {   // type CODE...: tap each key position, 150 ms apart, polling without acknowledge
+            for (size_t i = 1; i < w.size(); ++i) {
+                uint8_t c = 0;
+                if (!hex_byte(w[i], c)) return fatal("type CODE...");
+                st_.key(c, true);
+                st_.key(c, false);
+                st_.idle(150);
+            }
+            return true;
+        }
         if (op == "screenshot") {   // screenshot FILE.ppm: for exploration
             if (w.size() != 2) return fatal("screenshot FILE");
             if (!st_.screenshot(w[1])) note("no screenshot from this station");
+            return true;
+        }
+        if (op == "show" && w.size() == 2 && w[1] == "printed") {   // print (and forget) what was printed
+            const std::vector<uint8_t> b = st_.take_printed();
+            std::string t = "printed " + std::to_string(b.size()) + " bytes:";
+            char x[4];
+            for (uint8_t c : b) std::snprintf(x, sizeof x, " %02X", c), t += x;
+            note(t);
             return true;
         }
         if (op == "show" && w.size() == 2 && w[1] == "keyboard") {
@@ -761,6 +871,41 @@ private:
             }
             if (!match(w, 2, *last_, what == "frames", why))
                 fail(s, "response " + hex(*last_, true) + " does not match (" + why + ")");
+            return true;
+        }
+        if (what == "printed") {
+            // What the station sent to its printer port since `expect printed
+            // reset` (or the start): none | length N | contains P... |
+            // ends P.... "contains" and "ends" let a vector check the text
+            // and control bytes of a print without its other content.
+            const std::vector<uint8_t> more = st_.take_printed();
+            printed_.insert(printed_.end(), more.begin(), more.end());
+            if (w.size() < 3) return fatal("expect printed reset|none|length N|contains P...|ends P...");
+            auto find_at = [&](size_t from, size_t at, bool anchor_end) {
+                const size_t n = w.size() - from;
+                if (printed_.size() < n) return false;
+                for (size_t start = anchor_end ? printed_.size() - n : at; start + n <= printed_.size(); ++start) {
+                    bool ok2 = true;
+                    for (size_t k = 0; k < n && ok2; ++k) {
+                        Pattern pat;
+                        if (!parse_pattern(w[from + k], pat)) return false;
+                        ok2 = pat.match(printed_[start + k]);
+                    }
+                    if (ok2) return true;
+                    if (anchor_end) break;
+                }
+                return false;
+            };
+            if (w[2] == "reset") printed_.clear();
+            else if (w[2] == "none") {
+                if (!printed_.empty()) fail(s, "printed " + std::to_string(printed_.size()) + " bytes");
+            } else if (w[2] == "length" && w.size() == 4) {
+                if (printed_.size() != std::stoul(w[3])) fail(s, "printed " + std::to_string(printed_.size()) + " bytes");
+            } else if (w[2] == "contains" && w.size() > 3) {
+                if (!find_at(3, 0, false)) fail(s, "printed bytes do not contain that sequence");
+            } else if (w[2] == "ends" && w.size() > 3) {
+                if (!find_at(3, 0, true)) fail(s, "printed bytes do not end with that sequence");
+            } else return fatal("expect printed reset|none|length N|contains P...|ends P...");
             return true;
         }
         if (what == "answer-ms") {   // expect answer-ms MIN MAX: when the station first answered after power-on
@@ -963,6 +1108,7 @@ private:
     std::optional<TwinaxMessage> last_, prev_;
     unsigned busy_polls_ = 0;
     std::vector<uint8_t> keys_;
+    std::vector<uint8_t> printed_;
     bool have_level_ = false, key_level_ = false;
     unsigned awaited_ms_ = 0;
     std::string fatal_;
