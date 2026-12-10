@@ -1709,13 +1709,15 @@ KeyResult Engine::wp_finish_prompt(uint8_t locate) {
     wp_.reply_aid = wp_.prompt_aid;
     wp_.reply_prompt.clear();
     if (fn == 1) {
-        // Only the answer, not the prompt text before it [hypothesis:
-        // with the whole prompt line, OfficeVision/400's Find did not move
-        // the cursor, as if it searched for the prompt text too].
+        // The whole prompt line, the prompt text and the answer after it
+        // [hypothesis: an OfficeVision/400 host given only the answer, with
+        // the prompt key's AID, failed in its own program with an offset
+        // out of range, as if it took the answer from after the length of
+        // its prompt text].
         const int pr = wp_prompt_row();
-        int last = (pr + 1) * cols_ - 1;
-        while (last >= wp_.prompt_input && cells_[size_t(last)].ch == kNull) --last;
-        for (int a = wp_.prompt_input; a <= last; ++a) wp_.reply_prompt.push_back(cells_[size_t(a)].ch);
+        int last = cols_ - 1;
+        while (last >= 0 && cells_[size_t(pr * cols_ + last)].ch == kNull) --last;
+        for (int c = 0; c <= last; ++c) wp_.reply_prompt.push_back(cells_[size_t(pr * cols_ + c)].ch);
     }
     // The reply carries the AID of the key that started the function, or
     // Enter for one with none (Del, Home, Cmd A) [hypothesis: an

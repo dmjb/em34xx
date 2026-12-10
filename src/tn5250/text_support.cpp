@@ -234,22 +234,8 @@ uint32_t parse_read_text_screen(const uint8_t* p, size_t ll) {
     return 0;
 }
 
-uint32_t parse_write_text_screen(const uint8_t* p, size_t ll, Screen s, bool two_byte_length, WriteText& out) {
-    // Table 15-59: P 00, F1, F2, F3, home position, line data.
-    // FR gives the LL as at least 0008, but the home position is not marked
-    // optional; a WRITE TEXT SCREEN shorter than the home position is
-    // refused [design].
-    if (ll < 0x0C) return kSfLength;
-    if (p[4] != 0x00) return kSfParameter;
-    WriteText w;
-    w.f1 = p[5];
-    w.f2 = p[6];
-    w.f3 = p[7];
-    if ((w.f1 & 0x80) == 0) return kSfParameter;   // F1 bit 0 off: 3270 format, which the 5494 does not support
-    w.has_home = true;
-    w.home_row = be16(p + 8);
-    w.home_col = be16(p + 10);
-    if (w.home_row < 1 || w.home_row > s.rows || w.home_col < 1 || w.home_col > s.cols) return kSfParameter;
+namespace {
+uint32_t parse_text_lines(const uint8_t* p, size_t ll, Screen s, bool two_byte_length, WriteText& w) {
     const size_t lsize = two_byte_length ? 2 : 1;
     constexpr size_t kFixed = 13;   // F1 F2 row(2) F3 page(2) line ID(3) LM offset, indent, scale ID
     size_t i = 12;
@@ -275,7 +261,40 @@ uint32_t parse_write_text_screen(const uint8_t* p, size_t ll, Screen s, bool two
         w.lines.push_back(std::move(line));
         i += l;
     }
-    out = std::move(w);
+    return 0;
+}
+} // namespace
+
+uint32_t parse_write_text_screen(const uint8_t* p, size_t ll, Screen s, bool two_byte_length, WriteText& out) {
+    // Table 15-59: P 00, F1, F2, F3, home position, line data.
+    // FR gives the LL as at least 0008, but the home position is not marked
+    // optional; a WRITE TEXT SCREEN shorter than the home position is
+    // refused [design].
+    if (ll < 0x0C) return kSfLength;
+    if (p[4] != 0x00) return kSfParameter;
+    WriteText w;
+    w.f1 = p[5];
+    w.f2 = p[6];
+    w.f3 = p[7];
+    if ((w.f1 & 0x80) == 0) return kSfParameter;   // F1 bit 0 off: 3270 format, which the 5494 does not support
+    w.has_home = true;
+    w.home_row = be16(p + 8);
+    w.home_col = be16(p + 10);
+    if (w.home_row < 1 || w.home_row > s.rows || w.home_col < 1 || w.home_col > s.cols) return kSfParameter;
+    // The lines' L is 2 bytes when DEFINE TEXT SCREEN FORMAT F2 bit 1 was
+    // set (Table 15-60). A line data field that does not parse with that
+    // width but parses exactly with the other is taken with the other
+    // [design: an OfficeVision/400 host, after a failure in its own
+    // program, sent its error status with 2-byte lengths on a screen
+    // defined with 1-byte ones; refusing it ended the editor].
+    WriteText one = w;
+    uint32_t e = parse_text_lines(p, ll, s, two_byte_length, one);
+    if (e != 0) {
+        WriteText other = w;
+        if (parse_text_lines(p, ll, s, !two_byte_length, other) != 0) return e;
+        one = std::move(other);
+    }
+    out = std::move(one);
     return 0;
 }
 

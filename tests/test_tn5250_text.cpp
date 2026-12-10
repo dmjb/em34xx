@@ -542,7 +542,7 @@ TEST_CASE("a general prompt: the text on the prompt line, the answer after it, E
     CHECK(d[0] == 3);   // the cursor where it was in the text
     CHECK(d[1] == 1);
     CHECK(d[2] == 0x35);   // the AID of the key that started the prompt
-    const Bytes prompt_line = cat({{0x10, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("12")});
+    const Bytes prompt_line = cat({{0x15, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("Goto?12")});
     CHECK(std::search(d.begin(), d.end(), prompt_line.begin(), prompt_line.end()) != d.end());
     CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x01, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, 0x00, 0x35});
     CHECK(h.row(16).empty());   // the prompt line as it was
@@ -775,4 +775,15 @@ TEST_CASE("FR 15-144: with DEFINE PENDING OPERATIONS F1 bit 3, Error Reset sends
     Host plain = editor();
     plain.e.key_function(Key::Reset);
     CHECK(plain.out.empty());
+}
+
+TEST_CASE("WRITE TEXT SCREEN: lines with the other length width are taken when they parse exactly") {
+    Host h(with_text());
+    // 1-byte lengths defined; the host sends one line with a 2-byte L
+    // (observed from an OfficeVision/400 host's error status).
+    const Bytes body = cat({{0x00, 0x05}, {0x00, 0x00}, {0x00, 0x03}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, eb("abc")});
+    h.write(wsf({text_format(), sf(0x36, cat({{0x00, 0x80, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01},
+                                               {0x00, uint8_t(body.size())}, Bytes(body.begin() + 2, body.end())}))}));
+    CHECK(h.out.empty());
+    CHECK(h.row(2) == "abc");
 }
