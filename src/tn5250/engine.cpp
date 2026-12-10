@@ -1717,7 +1717,12 @@ KeyResult Engine::wp_finish_prompt(uint8_t locate) {
         while (last >= wp_.prompt_input && cells_[size_t(last)].ch == kNull) --last;
         for (int a = wp_.prompt_input; a <= last; ++a) wp_.reply_prompt.push_back(cells_[size_t(a)].ch);
     }
-    const uint8_t aid = fn == 2 ? wp_.prompt_aid : uint8_t(Aid::Enter);
+    // The reply carries the AID of the key that started the function, or
+    // Enter for one with none (Del, Home, Cmd A) [hypothesis: an
+    // OfficeVision/400 host acts on the AID: a general prompt ended with AID
+    // Enter was ignored, and a locate sent with F1's AID started its F1
+    // function].
+    const uint8_t aid = wp_.prompt_aid;
     wp_end_prompt();
     wp_.reply_cursor = cursor_;
     return send_aid(Aid(aid ? aid : uint8_t(Aid::Enter)));
@@ -2714,6 +2719,12 @@ KeyResult Engine::key_function(Key key) {
         // In WP mode DEFINE PENDING OPERATIONS F1 bit 7 says whether Error
         // Reset ends insert mode (0) or only the Insert key does (1) (FR
         // 15-144).
+        // DEFINE PENDING OPERATIONS F1 bit 3: Error Reset locks the keyboard
+        // and sends AID X'4E' (FR 15-144); the host uses it to cancel what
+        // it has pending [observed: OfficeVision/400 sets it while a copy
+        // waits for "To where?"].
+        if (wp_.active && wp_.pending_defined && wp_.pending.reset_sends_aid() && !locked_)
+            return send_aid(Aid(0x4E));
         if (insert_ && !(wp_.active && wp_.pending_defined && wp_.pending.insert_key_toggles())) {
             insert_ = false;
             changed();

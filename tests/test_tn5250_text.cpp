@@ -541,7 +541,7 @@ TEST_CASE("a general prompt: the text on the prompt line, the answer after it, E
     const Bytes d = h.take().data;
     CHECK(d[0] == 3);   // the cursor where it was in the text
     CHECK(d[1] == 1);
-    CHECK(d[2] == 0xF1);
+    CHECK(d[2] == 0x35);   // the AID of the key that started the prompt
     const Bytes prompt_line = cat({{0x10, 0x18, 0x00, 0x00, 0x11}, Bytes(9, 0x00), eb("12")});
     CHECK(std::search(d.begin(), d.end(), prompt_line.begin(), prompt_line.end()) != d.end());
     CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x01, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, 0x00, 0x35});
@@ -758,4 +758,21 @@ TEST_CASE("carrier return in insert mode before text that ends a paragraph, with
     CHECK(h.e.key_function(Key::NewLine) == KeyResult::Error);
     CHECK(h.e.indicators().error_code == 0x0070);
     CHECK(h.row(23) == " 0070");   // after the reverse-image attribute
+}
+
+TEST_CASE("FR 15-144: with DEFINE PENDING OPERATIONS F1 bit 3, Error Reset sends AID 4E") {
+    Host h = editor(0x10);
+    h.e.key_aid(Aid(0x33));        // copy: Reset cancels the prompt, nothing is sent
+    h.e.key_function(Key::Reset);
+    CHECK(h.out.empty());
+    h.e.key_command(eb("q")[0]);   // an error: Reset only clears it
+    h.e.key_function(Key::Reset);
+    CHECK(h.out.empty());
+    CHECK(h.e.key_function(Key::Reset) == KeyResult::Accepted);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data[2] == 0x4E);
+    CHECK(h.e.indicators().keyboard_locked);
+    Host plain = editor();
+    plain.e.key_function(Key::Reset);
+    CHECK(plain.out.empty());
 }
