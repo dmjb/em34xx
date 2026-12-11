@@ -1435,14 +1435,18 @@ KeyResult Engine::wp_key_data(uint8_t c) {
     // bit 5) it goes to the host in PENDING DATA, and otherwise it is error
     // 0075, "character not found" in the host's message table [hypothesis:
     // an OfficeVision/400 host given a character that was on the screen did
-    // not move the cursor]. Pressed during a copy, move or delete, the locate
-    // key moves the end of the block the same way and the prompt stays.
+    // not move the cursor]. During a copy, move or delete a character key
+    // moves the end of the block the same way, from the cursor, and the
+    // prompt stays: "Whenever the Move cursor message is shown, you can move
+    // the cursor quickly by pressing a key for any character", the same key
+    // again going to the next, the space bar included [doc SC41-9617-02
+    // 3-16, 21-6]; so does the locate key and then a character.
     auto find_after = [&](int from) {
         for (int a = from + 1; a < size(); ++a)
             if (cells_[size_t(a)].ch == c && wp_line(a / cols_)) return a;
         return -1;
     };
-    if (wp_.nested_locate) {
+    if (wp_.nested_locate || (wp_.prompt_fn >= 3 && wp_.prompt_fn <= 5)) {
         wp_.nested_locate = false;
         const int a = find_after(cursor_);
         if (a < 0) return post_error(kErrWpNotFound);
@@ -1457,7 +1461,7 @@ KeyResult Engine::wp_key_data(uint8_t c) {
         set_cursor(a);
         return KeyResult::Accepted;
     }
-    if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);   // copy, move, delete: move the cursor, press Enter
+    if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);
     const int r = cursor_ / cols_;
     int f = 0, l = 0;
     if (!wp_area(r, f, l)) return post_error(kErrProtected);
@@ -1593,12 +1597,17 @@ void Engine::wp_commit(const std::vector<uint8_t>& ch, const std::vector<bool>& 
     refresh_attrs();
 }
 
-// The carrier return (New Line or Field Exit in WP mode) [hypothesis: FR
-// describes no WP editing]. In insert mode it puts a carrier return (03) at
-// the cursor and moves the rest of the line to the next one; in replace
-// mode it writes one only at or after the end of the line's text. Either
-// way the cursor goes to the start of the next line's typing area. Error
-// 0070 when what moves cannot go there.
+// Field Exit in WP mode types a required carrier return (06): "When you
+// press the Field Exit key, a control character called a Required Carrier
+// Return is inserted into your document at the cursor position" [doc
+// SC41-9617-02 3-11]. The carrier return (03) is the one "placed at the end
+// of the line" when the editor ends a line itself [doc 3-11], not a key's.
+// In insert mode the code goes at the cursor and the rest of the line moves
+// to the next one ("The text to the right of the cursor moves to the next
+// line" [doc 3-17]); in replace mode it is written only at or after the end
+// of the line's text [hypothesis: FR describes no WP editing]. Either way
+// the cursor goes to the start of the next line's typing area. Error 0070
+// when what moves cannot go there.
 KeyResult Engine::wp_carrier_return() {
     const int r = cursor_ / cols_;
     int f = 0, l = 0;
@@ -1614,7 +1623,7 @@ KeyResult Engine::wp_carrier_return() {
         if (pos > seq.size()) seq.resize(pos, kNull);
         std::vector<uint8_t> rest(seq.begin() + std::ptrdiff_t(std::min(pos, seq.size())), seq.end());
         seq.resize(pos);
-        seq.push_back(0x03);
+        seq.push_back(0x06);
         mod[size_t(r)] = true;
         wp_put(ch, r, f, l, seq);
         if (const uint16_t e = wp_spill(ch, mod, r + 1, rest, 0)) return post_error(e);
@@ -1623,6 +1632,23 @@ KeyResult Engine::wp_carrier_return() {
     int nf = 0, nl = 0;
     if (wp_area(r + 1, nf, nl)) set_cursor((r + 1) * cols_ + nf);
     changed();
+    return KeyResult::Accepted;
+}
+
+// New Line in WP mode moves the cursor to the start of the next line's
+// typing area and types nothing [hypothesis, from "use the New Line key to
+// move the cursor ... If you are not using the automatic window and roll
+// function, you can use any cursor movement key" (doc SC41-9617-02 17-8),
+// which counts it among the cursor keys; a code is typed with Field Exit].
+// With no such line below, the cursor stays.
+KeyResult Engine::wp_new_line() {
+    for (int row = cursor_ / cols_ + 1; row < rows_; ++row) {
+        int f = 0, l = 0;
+        if (!wp_area(row, f, l)) continue;
+        set_cursor(row * cols_ + f);
+        changed();
+        break;
+    }
     return KeyResult::Accepted;
 }
 
@@ -1759,11 +1785,15 @@ KeyResult Engine::wp_finish_prompt(uint8_t locate) {
 // 01 "Half Index Down", 1E "Stop Code" and 41 "Required Space"]. In fake DP
 // mode the host may make any of them error 0077. Cmd A is the Symbols
 // Support entry (FB) of the command key table. Any other is error 0071.
+// In a locate, copy, move or delete one of these letters finds its code
+// instead ("You can also move the cursor to a control character" [doc
+// SC41-9617-02 3-16]); anything else there is error 0074.
 KeyResult Engine::key_command(uint8_t c) {
     if (!wp_.active) return key_data(c);
     if (error_ != ErrorState::None || locked_) return KeyResult::Ignored;
     if (wp_.prompt_fn == 6 || wp_.prompt_fn == 7) wp_end_prompt();
-    if (wp_.prompt_fn != 0) return post_error(kErrWpKeyInPrompt);
+    const bool finding = wp_.prompt_fn >= 2 && wp_.prompt_fn <= 5;
+    if (wp_.prompt_fn != 0 && !finding) return post_error(kErrWpKeyInPrompt);
     struct Core { uint8_t lower, upper, code; uint16_t bit; };
     static const Core kCore[] = {
         {0xA4, 0xE4, 0x24, 0x8000}, {0x91, 0xD1, 0x20, 0x4000}, {0x82, 0xC2, 0x22, 0x2000},
@@ -1775,6 +1805,7 @@ KeyResult Engine::key_command(uint8_t c) {
         if ((wp_.format.f1 & 0x08) && (wp_.fake_dp.core & k.bit)) return post_error(kErrWpUndefinedKey);
         return wp_key_data(k.code);
     }
+    if (finding) return post_error(kErrWpKeyInPrompt);
     if (c == 0x81 || c == 0xC1) {
         KeyResult r;
         if (wp_command_key(0xFB, 0x00, r)) return r;
@@ -2741,7 +2772,13 @@ KeyResult Engine::key_function(Key key) {
             KeyResult r;
             if (wp_command_key(key == Key::Delete ? 0xFE : 0xFF, 0x00, r)) return r;
         }
-        if (wp_.prompt_fn == 0 && (key == Key::NewLine || key == Key::FieldExit)) return wp_carrier_return();
+        if (key == Key::NewLine && (wp_.prompt_fn == 0 || (wp_.prompt_fn >= 3 && wp_.prompt_fn <= 5)))
+            return wp_new_line();
+        if (wp_.prompt_fn == 0 && key == Key::FieldExit) return wp_carrier_return();
+        // In a locate, copy, move or delete, the key that types a code finds
+        // it: "Press F4, then press the Field Exit key; the cursor moves to
+        // the next Required Carrier Return" [doc SC41-9617-02 4-19, 3-16].
+        if (wp_.prompt_fn >= 2 && wp_.prompt_fn <= 5 && key == Key::FieldExit) return wp_key_data(0x06);
     }
     switch (key) {
     case Key::Attention:  // works locked or unlocked (FR 16.2.2)

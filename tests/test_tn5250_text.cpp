@@ -488,7 +488,7 @@ Bytes command_keys(std::initializer_list<Bytes> entries) {
 }
 // An editor screen with a command key table: format (body rows 3-16, so the
 // prompt line is row 17), one text line, READ TEXT SCREEN outstanding.
-Host editor(uint8_t pending_f1 = 0x00) {
+Host editor(uint8_t pending_f1 = 0x00, const Bytes& text = eb("abc def")) {
     Host h(with_text());
     h.write(wsf({command_keys({key_entry(0x05, 0x01, "Goto?"), key_entry(0x01, 0x02, "Find?"),
                                key_entry(0x03, 0x03, "Copy?"), key_entry(0x02, 0x04, "Move?"),
@@ -496,7 +496,7 @@ Host editor(uint8_t pending_f1 = 0x00) {
                                key_entry(0xFB, 0x01, "Symbol?"), key_entry(0xFD, 0x07, "Note")}),
                  sf(0x39, cat({{0x00, 0x0B, 0x00, 0x71}, eb("No CMD!!")})),
                  text_format(), sf(0x33, {0x00, pending_f1, 0x00}),
-                 write_text(0x48, {text_line(0x80, 3, eb("abc def"))}), sf(0x32, {0x00, 0x80, 0x00, 0x00})}));
+                 write_text(0x48, {text_line(0x80, 3, text)}), sf(0x32, {0x00, 0x80, 0x00, 0x00})}));
     REQUIRE(h.out.empty());
     return h;
 }
@@ -549,7 +549,7 @@ TEST_CASE("a general prompt: the text on the prompt line, the answer after it, E
     CHECK(h.row(16).empty());   // the prompt line as it was
 }
 
-TEST_CASE("a prompt: Reset cancels it; other AID keys and data keys are refused") {
+TEST_CASE("a prompt: Reset cancels it; other AID keys are refused, a character not on the screen is not found") {
     Host h = editor();
     h.e.key_aid(Aid(0x33));   // F3: copy
     CHECK(h.row(16) == "Copy?");
@@ -557,7 +557,8 @@ TEST_CASE("a prompt: Reset cancels it; other AID keys and data keys are refused"
     CHECK(h.e.indicators().error_code == 0x0074);
     h.e.key_function(Key::Reset);   // the error
     h.type("x");
-    CHECK(h.e.indicators().error_code == 0x0074);
+    CHECK(h.e.indicators().error_code == 0x0075);
+    CHECK(h.row(16) == "Copy?");
     h.e.key_function(Key::Reset);
     CHECK(h.e.key_function(Key::Reset) == KeyResult::Accepted);   // the prompt
     CHECK(h.row(16).empty());
@@ -722,13 +723,14 @@ TEST_CASE("word spill: a paragraph end may not be pushed into text; error 0070, 
     CHECK(text_of(h, 3) == "dd_______");
 }
 
-TEST_CASE("carrier return: insert mode splits the line; replace mode ends it only after the text") {
+TEST_CASE("Field Exit: a required carrier return; insert mode splits the line, replace mode ends it only after the text") {
+    // SC41-9617-02 3-11: Field Exit inserts a Required Carrier Return (06).
     Host h = narrow({eb("ab cd"), {}, {}});
     h.e.key_function(Key::CursorRight);
     h.e.key_function(Key::CursorRight);
     h.e.key_function(Key::Insert);
-    h.e.key_function(Key::NewLine);
-    CHECK(text_of(h, 2) == "ab#______");
+    h.e.key_function(Key::FieldExit);
+    CHECK(text_of(h, 2) == "ab%______");
     CHECK(text_of(h, 3) == " cd______");
     CHECK(h.e.cursor_row() == 3);
     CHECK(h.e.cursor_col() == 1);
@@ -739,8 +741,20 @@ TEST_CASE("carrier return: insert mode splits the line; replace mode ends it onl
     CHECK(r.e.cursor_row() == 3);
     r.e.key_function(Key::CursorRight);
     r.e.key_function(Key::CursorRight);
-    r.e.key_function(Key::NewLine);     // after the text: ends the line
-    CHECK(text_of(r, 3) == "cd#______");
+    r.e.key_function(Key::FieldExit);   // after the text: ends the line
+    CHECK(text_of(r, 3) == "cd%______");
+}
+
+TEST_CASE("New Line moves the cursor to the next line's typing area and types nothing") {
+    Host h = narrow({eb("ab cd"), eb("ef"), {}});
+    h.e.key_function(Key::Insert);
+    h.e.key_function(Key::CursorRight);
+    h.e.key_function(Key::NewLine);
+    CHECK(text_of(h, 2) == "ab cd____");
+    CHECK(text_of(h, 3) == "ef_______");
+    CHECK(h.e.cursor_row() == 3);
+    CHECK(h.e.cursor_col() == 1);
+    CHECK(h.out.empty());
 }
 
 TEST_CASE("typing over an instruction or format change is error 0073") {
@@ -775,7 +789,7 @@ TEST_CASE("carrier return in insert mode before text that ends a paragraph, with
     h.e.key_function(Key::Insert);
     h.e.key_function(Key::CursorRight);
     h.e.key_function(Key::CursorRight);
-    CHECK(h.e.key_function(Key::NewLine) == KeyResult::Error);
+    CHECK(h.e.key_function(Key::FieldExit) == KeyResult::Error);
     CHECK(h.e.indicators().error_code == 0x0070);
     CHECK(h.row(23) == " 0070");   // after the reverse-image attribute
 }
@@ -818,4 +832,51 @@ TEST_CASE("move: the reply carries F2, PENDING DATA F1 bit 6 and the start locat
     const Bytes d = h.take().data;
     CHECK(d[2] == 0x32);
     CHECK(pending_of(d) == Bytes{0x00, 0x10, 0xD9, 0x38, 0x00, 0x02, 0x00, 0, 0, 0, 0x00, 0x03, 0x00, 0x01, 0x00, 0x32});
+}
+
+TEST_CASE("a copy: a character key moves the block's end to that character, the same key again to the next") {
+    // SC41-9617-02 3-16: "Whenever the Move cursor message is shown, you can
+    // move the cursor quickly by pressing a key for any character".
+    Host h = editor(0x00, eb("abc dec"));
+    h.e.key_aid(Aid(0x33));   // copy
+    CHECK(h.e.key_data(eb("c")[0]) == KeyResult::Accepted);
+    CHECK(h.e.cursor_col() == 2);
+    h.type("c");
+    CHECK(h.e.cursor_col() == 6);
+    for (int k = 0; k < 4; ++k) h.e.key_function(Key::CursorLeft);   // back to column 2
+    h.type(" ");   // the space bar finds the next blank
+    CHECK(h.e.cursor_col() == 3);
+    CHECK(h.row(16) == "Copy?");
+    CHECK(h.out.empty());
+    h.e.key_aid(Aid::Enter);
+    REQUIRE(h.out.size() == 1);
+    CHECK(h.take().data[1] == 4);   // the cursor on the block's end
+}
+
+TEST_CASE("in a delete or a locate, Field Exit finds the next required carrier return and a Cmd letter its code") {
+    // SC41-9617-02 4-19: "Press F4, then press the Field Exit key; the cursor
+    // moves to the next Required Carrier Return"; 3-16: "You can also move
+    // the cursor to a control character".
+    Host h = editor(0x00, cat({eb("ab"), {0x24}, eb("cd"), {0x06}}));
+    h.e.key_function(Key::Delete);
+    CHECK(h.row(16) == "Delete?");
+    CHECK(h.e.key_function(Key::FieldExit) == KeyResult::Accepted);
+    CHECK(h.e.cursor_col() == 5);
+    CHECK(h.e.cell(2, 5).ch == 0x06);   // nothing typed
+    h.e.key_function(Key::Reset);   // ends the prompt; the cursor stays
+    for (int k = 0; k < 5; ++k) h.e.key_function(Key::CursorLeft);
+    h.e.key_function(Key::Delete);
+    CHECK(h.e.key_command(eb("u")[0]) == KeyResult::Accepted);
+    CHECK(h.e.cursor_col() == 2);
+    CHECK(h.e.key_command(eb("a")[0]) == KeyResult::Error);   // Cmd A in a prompt
+    CHECK(h.e.indicators().error_code == 0x0074);
+    h.e.key_function(Key::Reset);
+    h.e.key_function(Key::Reset);
+
+    Host l = editor(0x00, cat({eb("ab"), {0x06}}));
+    l.e.key_aid(Aid(0x31));   // F1: locate
+    l.e.key_function(Key::FieldExit);
+    CHECK(l.e.cursor_col() == 2);
+    CHECK(l.row(16).empty());
+    CHECK(l.out.empty());
 }

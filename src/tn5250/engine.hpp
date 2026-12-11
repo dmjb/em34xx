@@ -257,6 +257,7 @@ private:
     std::vector<uint8_t> wp_text(const std::vector<uint8_t>& ch, int row, int first, int last) const;
     void wp_put(std::vector<uint8_t>& ch, int row, int first, int last, const std::vector<uint8_t>& seq) const;
     KeyResult wp_carrier_return();
+    KeyResult wp_new_line();
     void check_continued_entry(uint16_t ffw, const std::vector<uint16_t>& fcws) const;   // FR 15-25
     void apply_cc0(uint8_t cc0);
     void apply_cc1(uint8_t cc1, int cursor_order);
