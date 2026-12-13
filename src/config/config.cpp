@@ -271,14 +271,16 @@ Debugging:
       --log SPEC            log levels, e.g. "info" or "bus=debug,mmio=trace"
       --log-file FILE       also write log output to FILE
 
-Host link (configuration only; the TN5250 bridge is not implemented yet):
+Host link (the Twinax controller and TN5250 bridge; docs/twinax-bridge.md):
       --twinax-host KIND    none (default), script, tn5250, wsc (controller
                             with a local screen, no TN5250 session)
       --station ADDR[:TYPE[:DEVNAME]]
                             a station address the terminal answers on, 0..6;
                             TYPE display (default) or printer; repeatable,
                             e.g. --station 0:display --station 1:printer
-      --station-address N   single display station address (default 0)
+      --station-address N   single display station address (default 0); it
+                            must match the address chosen in the terminal's
+                            own setup, or no terminal answers
       --tn5250-host HOST    TN5250 server
       --tn5250-port PORT    (default 23)
       --tn5250-device NAME  device name (DEVNAME)
