@@ -137,6 +137,10 @@ NSPanel* make_panel(NSString* title, NSSize content) {
     p.title = title;
     p.releasedWhenClosed = NO;
     p.hidesOnDeactivate = NO;
+    // Tab and Shift+Tab move through the controls in screen order. The
+    // panels are built in code with no nextKeyView chain, and AppKit does
+    // not compute one for a window that has an initialFirstResponder.
+    p.autorecalculatesKeyViewLoop = YES;
     return p;
 }
 

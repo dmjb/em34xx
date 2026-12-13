@@ -293,6 +293,12 @@ editor's TLS Settings). The code runs each to completion
 (`run_sheet()`, `run_alert()`) so it reads like em34xxw's; picture updates
 and timers keep running meanwhile.
 
+Tab and Shift+Tab move through a dialog's fields in screen order: the
+panels (`make_panel()`) and the Settings window let AppKit work out the
+order from the layout (`autorecalculatesKeyViewLoop`), as they are built
+in code. Pop-up menus, check boxes and buttons are in that order only with
+macOS's Keyboard navigation setting on; text fields and lists always are.
+
 - **Connect to Profile**: the list (double-click connects); `+` (new
   profile: name, then the editor), `−` and an action menu (also the
   list's context menu): Edit…, Rename…, Duplicate (em34xxw: Copy), Move to

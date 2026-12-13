@@ -393,6 +393,7 @@ bool em34xx::cocoa::ensure_model_roms(NSWindow* parent, const UserDirs& dirs, co
                                             backing:NSBackingStoreBuffered
                                               defer:YES];
     _window.releasedWhenClosed = NO;
+    _window.autorecalculatesKeyViewLoop = YES;   // Tab order, as make_panel()
     if (@available(macOS 13.0, *)) _window.title = @"Settings";
     else _window.title = @"Preferences";
     _window.delegate = self;
