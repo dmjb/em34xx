@@ -389,7 +389,7 @@ TEST_CASE("keymap files: built-ins written out match") {
 TEST_CASE("tn5250 keymap: Return is Enter, functions on Ctrl and Alt chords") {
     constexpr uint32_t kLCtrlKey = 0xE0, kRCtrlKey = 0xE4, kLAltKey = 0xE2, kLShiftKey = 0xE1;
     constexpr uint32_t kC = 0x06, kH = 0x0B, kI = 0x0C, kJ = 0x0D, kK = 0x0E, kR = 0x15, kX = 0x1B, kZ = 0x1D;
-    constexpr uint32_t k1 = 0x1E, kMinus = 0x2D, kKpEnter = 0x58, kKpPlus = 0x57, kF11 = 0x44;
+    constexpr uint32_t k1 = 0x1E, kMinus = 0x2D, kF11 = 0x44;
     for (KeyboardType type : {KeyboardType::Terminal122, KeyboardType::Enhanced}) {
         Rig tn(type, "tn5250"), pc(type, "pcomm");
         auto chord = [&](uint32_t mod, uint32_t key) {

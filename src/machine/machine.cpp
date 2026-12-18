@@ -173,7 +173,7 @@ bool Machine::remove_breakpoint_at(uint32_t linear) {
 
 void Machine::clear_breakpoints() {
     breakpoints_.clear();
-    std::fill(bp_bitmap_.begin(), bp_bitmap_.end(), 0);
+    std::fill(bp_bitmap_.begin(), bp_bitmap_.end(), uint8_t(0));
 }
 
 void Machine::render(Framebuffer& fb) {

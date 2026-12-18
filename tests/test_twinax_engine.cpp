@@ -402,7 +402,7 @@ TEST_CASE("twinax engine: back-to-back Activate Writes, each followed by polls")
     }
     CHECK(r.bus.peek8(0x2000) == 0x00);
     CHECK(r.bus.peek8(0x2000 + 600) == 0x03);
-    CHECK(r.bus.peek8(0x2000 + 1200 + 599) == uint8_t(6 + 599));
+    CHECK(r.bus.peek8(0x2000 + 1200 + 599) == uint8_t((6 + 599) & 0xFF));
 
     // A second Activate Write without a new Write Data is invalid: nothing
     // is stored and no end of message is reported.
