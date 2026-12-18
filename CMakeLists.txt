@@ -206,6 +206,14 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
+# MSVC: sources are UTF-8 without a BOM (U'£' literals and the like), and
+# the portable C library calls (fopen, sscanf, strerror) stay; the
+# _s replacements are not portable.
+if(MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
 add_library(em34xx_warnings INTERFACE)
 if(MSVC)
   target_compile_options(em34xx_warnings INTERFACE /W4)
@@ -528,6 +536,10 @@ if(WIN32)
   add_executable(${EM34XX_EXE_WIN32} WIN32 src/main_win32.cpp src/frontend/win32/em34xxw.rc)
   target_link_libraries(${EM34XX_EXE_WIN32} PRIVATE em34xx_frontend_win32 em34xx_warnings)
   target_link_libraries(${EM34XX_EXE_WIN32} PRIVATE em34xx_version_header)
+  # em34xxw.rc embeds em34xxw.manifest; MSVC's link would add a second one.
+  if(MSVC)
+    target_link_options(${EM34XX_EXE_WIN32} PRIVATE /MANIFEST:NO)
+  endif()
   # The resource script includes resource.h and the files under res/.
   set_property(SOURCE src/frontend/win32/em34xxw.rc APPEND PROPERTY OBJECT_DEPENDS
     ${PROJECT_SOURCE_DIR}/src/frontend/win32/resource.h

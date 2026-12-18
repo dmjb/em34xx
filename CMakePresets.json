@@ -76,6 +76,55 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "msvc",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+      }
+    },
+    {
+      "name": "msvc-x86",
+      "hidden": true,
+      "inherits": "msvc",
+      "architecture": { "value": "x86", "strategy": "external" },
+      "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x86-windows-static" }
+    },
+    {
+      "name": "msvc-x64",
+      "hidden": true,
+      "inherits": "msvc",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-windows-static" }
+    },
+    {
+      "name": "msvc-x86-debug",
+      "inherits": "msvc-x86",
+      "displayName": "Debug (Windows x86, MSVC, in a x86 developer shell)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "msvc-x86-release",
+      "inherits": "msvc-x86",
+      "displayName": "Release (Windows x86, MSVC, in a x86 developer shell)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "msvc-x64-debug",
+      "inherits": "msvc-x64",
+      "displayName": "Debug (Windows x64, MSVC, in a x64 developer shell)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "msvc-x64-release",
+      "inherits": "msvc-x64",
+      "displayName": "Release (Windows x64, MSVC, in a x64 developer shell)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
       "name": "macos-universal",
       "hidden": true,
       "inherits": "base",
@@ -106,6 +155,10 @@
     { "name": "mingw-x86-release", "configurePreset": "mingw-x86-release" },
     { "name": "mingw-x64-debug", "configurePreset": "mingw-x64-debug" },
     { "name": "mingw-x64-release", "configurePreset": "mingw-x64-release" },
+    { "name": "msvc-x86-debug", "configurePreset": "msvc-x86-debug" },
+    { "name": "msvc-x86-release", "configurePreset": "msvc-x86-release" },
+    { "name": "msvc-x64-debug", "configurePreset": "msvc-x64-debug" },
+    { "name": "msvc-x64-release", "configurePreset": "msvc-x64-release" },
     { "name": "macos-debug", "configurePreset": "macos-debug" },
     { "name": "macos-release", "configurePreset": "macos-release" }
   ],
@@ -116,6 +169,10 @@
     { "name": "mingw-x86-release", "configurePreset": "mingw-x86-release", "output": { "outputOnFailure": true } },
     { "name": "mingw-x64-debug", "configurePreset": "mingw-x64-debug", "output": { "outputOnFailure": true } },
     { "name": "mingw-x64-release", "configurePreset": "mingw-x64-release", "output": { "outputOnFailure": true } },
+    { "name": "msvc-x86-debug", "configurePreset": "msvc-x86-debug", "output": { "outputOnFailure": true } },
+    { "name": "msvc-x86-release", "configurePreset": "msvc-x86-release", "output": { "outputOnFailure": true } },
+    { "name": "msvc-x64-debug", "configurePreset": "msvc-x64-debug", "output": { "outputOnFailure": true } },
+    { "name": "msvc-x64-release", "configurePreset": "msvc-x64-release", "output": { "outputOnFailure": true } },
     { "name": "macos-debug", "configurePreset": "macos-debug", "output": { "outputOnFailure": true } },
     { "name": "macos-release", "configurePreset": "macos-release", "output": { "outputOnFailure": true } }
   ]
