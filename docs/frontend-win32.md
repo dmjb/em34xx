@@ -16,7 +16,7 @@ Sources: `src/main_win32.cpp`, `src/frontend/win32/`:
 | `win32_util.*` | UTF-8/UTF-16, DPI helpers (newer APIs loaded at run time), scan code -> HID table, message boxes, the open-file dialog, the exception guard for window and dialog procedures |
 | `res/notices.txt` | third-party licence notices, embedded as RCDATA and shown in Help > About (no separate notices file ships) |
 | `version.h.in` | generated `em34xxw_version.h`: version (from `project(VERSION)`) and project page (`EM34XX_HOMEPAGE_URL`, empty = "to be announced") for VERSIONINFO and About |
-| `em34xxw.rc`, `resource.h` | menu, accelerators, dialog templates (`DIALOGEX`), string table, icons, toolbar bitmaps, version information, manifest; compiled by windres |
+| `em34xxw.rc`, `resource.h` | menu, accelerators, dialog templates (`DIALOGEX`), string table, icons, toolbar bitmaps, version information, manifest; compiled by windres (MinGW) or rc.exe (MSVC): write a quote in a string as `""`, which both accept |
 | `em34xxw.manifest` | Common Controls 6 (visual styles), DPI awareness, `supportedOS`, `asInvoker` |
 | `res/` | icons and toolbar strips, drawn by `tools/gen_win32_assets.py` (original artwork); the application icon is a 3477 behind its 122-key keyboard as Windows 9x pixel art (black outline, short palette, no anti-aliasing), drawn per size (16 to 64 px; from 64 px the keyboard is drawn key by key) after photographs of the terminal, with a 256 px entry (the 64 px drawing four times over) for Explorer's large views |
 
@@ -502,6 +502,39 @@ HKCU\Software\Classes\em34xx.Profile                  = em34xx connection profil
 HKCU\Software\Classes\em34xx.Profile\DefaultIcon      = "<exe>",-2
 HKCU\Software\Classes\em34xx.Profile\shell\open\command = "<exe>" "%1"
 ```
+
+## Building with MSVC
+
+The release builds are cross-built with MinGW-w64 (`mingw-x86-release`,
+`mingw-x64-release`), which keeps Windows 7 x86 a target. Visual Studio
+2026 (MSVC 14.52) builds everything too, tests included, for work on a
+Windows machine:
+
+| Preset | Developer shell |
+| --- | --- |
+| `msvc-x64-debug`, `msvc-x64-release` | `Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64` |
+| `msvc-x86-debug`, `msvc-x86-release` | `Launch-VsDevShell.ps1 -Arch x86 -HostArch amd64` |
+
+```powershell
+$env:VCPKG_ROOT = "C:\vcpkg"
+cmake --preset msvc-x64-debug
+cmake --build --preset msvc-x64-debug
+ctest --preset msvc-x64-debug -LE slow
+```
+
+They use Ninja and `cl` from that shell (the preset's `architecture` is
+`external`: the shell picks x86 or x64), the static vcpkg triplets
+(`x64-windows-static`, `x86-windows-static`) and the static C runtime
+(`/MT`, `/MTd`), so the programs need no DLLs beside them. Under MSVC the
+build adds `/utf-8` (the sources are UTF-8 without a BOM) and
+`_CRT_SECURE_NO_WARNINGS` (the portable `fopen`/`sscanf`/`strerror` stay),
+and em34xxw links with `/MANIFEST:NO`, since `em34xxw.rc` embeds
+`em34xxw.manifest` itself. `EM34XX_WARNINGS_AS_ERRORS=ON` builds clean at
+`/W4 /WX`. "Performing Test CMAKE_HAVE_LIBC_PTHREAD - Failed" at configure
+time is expected: Windows threads need no pthread library.
+
+The MSVC builds have been tried on Windows 11 x64 only (observed,
+2026-12-18: x64 debug and x86 release build, and `ctest -LE slow` passes).
 
 ## Testing (wine)
 

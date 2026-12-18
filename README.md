@@ -95,6 +95,17 @@ cmake --preset mingw-x64-release && cmake --build --preset mingw-x64-release
 
 Use `mingw-x86-release` for 32-bit.
 
+On Windows, Visual Studio 2026 (MSVC) builds everything from a developer
+shell (`Launch-VsDevShell.ps1 -Arch amd64`, or `-Arch x86` for the x86
+presets):
+
+```powershell
+cmake --preset msvc-x64-release; cmake --build --preset msvc-x64-release
+```
+
+The release builds for Windows 7 are the MinGW-w64 ones
+(docs/frontend-win32.md).
+
 On a Mac, `macos-release` builds everything, em34xx.app included, as
 universal binaries (arm64 + x86_64); `release` builds for the Mac's own
 architecture only:
