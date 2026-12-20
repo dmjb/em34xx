@@ -181,9 +181,9 @@ TEST_CASE("CUT controller: a session the host closes is opened again; a hold las
     TelnetConfig cfg;
     cfg.host = "host.example";
     cfg.tls = true;
-    CutController::ClientFactory make = [](const TelnetConfig& cfg, int rows, int cols) {
+    CutController::ClientFactory make = [](const TelnetConfig& session, int rows, int cols) {
         return std::make_unique<tn3270::Client>(
-            cfg, [](std::string&) { return std::unique_ptr<telnet::Transport>(new ClosingTransport); }, rows, cols);
+            session, [](std::string&) { return std::unique_ptr<telnet::Transport>(new ClosingTransport); }, rows, cols);
     };
     SessionCycleOptions opt;
     opt.reconnect_min_ms = 1;
