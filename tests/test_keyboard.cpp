@@ -644,8 +644,12 @@ TEST_CASE("clipboard paste: reserve a complete stroke before queuing bytes") {
     for (size_t i = 0; i < 12; ++i) REQUIRE(k.paste_key(0x04, false));
     REQUIRE(k.paste_key(0x04, true));
     CHECK_FALSE(k.paste_key(0x04, false));
-    Bytes expected(12, 0x1c);
-    expected.insert(expected.end(), {0x12, 0x1c, 0xf0, 0x12});
+    // Twelve makes of A, then Shift, A and the break of Shift. Written out
+    // whole: GCC 16 (MinGW-w64, release) misreads this 12-byte vector grown
+    // by insert or push_back as an overflow (-Warray-bounds,
+    // -Wstringop-overflow).
+    const Bytes expected{0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c,
+                         0x1c, 0x1c, 0x1c, 0x1c, 0x12, 0x1c, 0xf0, 0x12};
     CHECK(drain(k) == expected);
     // Firmware may also require a break for the character.
     k.host_write(0xf8);
