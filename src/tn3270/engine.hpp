@@ -22,6 +22,7 @@
 // model's (Erase/Write Alternate).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
