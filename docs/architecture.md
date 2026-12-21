@@ -42,7 +42,7 @@ em34xx_runtime    config, app                    Application, HostLink, printer 
   ^-- em34xx_frontend_win32 frontend/win32       Win32 front end (WIN32 only)
   ^-- em34xx_frontend_cocoa frontend/cocoa       Cocoa front end (APPLE only)
   ^-- em34xx_frontend_qt   frontend/qt           Qt 6 front end (Linux, BSD)
-  ^-- em34xx_frontend_motif frontend/motif       Motif front end (X11, experimental)
+  ^-- em34xx_frontend_motif frontend/motif       Motif front end (X11)
 em34xx_pcl        pcl                            PCL 5 printer (LaserJet III), standalone
   ^-- em34xx_tray       tray (+ emu)             output tray: stored printer jobs, previews ([output-tray.md](output-tray.md))
 ```
@@ -116,7 +116,7 @@ Executables, one per front end (names are CMake variables `EM34XX_EXE_*`):
 | `em34xxw` | frontend_win32, runtime | WIN32 only, GUI subsystem, end-user build; see [frontend-win32.md](frontend-win32.md) |
 | `em34xx.app` | frontend_cocoa, runtime | APPLE only (target `em34xx_app`), MACOSX_BUNDLE, universal arm64 + x86_64 with the macos-* presets, end-user build; see [frontend-cocoa.md](frontend-cocoa.md) |
 | `em34xx-qt` | frontend_qt, runtime | Linux and the BSDs, when the system's Qt 6 is found (`EM34XX_FRONTEND_QT`), end-user build; see [frontend-qt.md](frontend-qt.md) |
-| `em34xx-motif` | frontend_motif, runtime | X11, only with `-DEM34XX_FRONTEND_MOTIF=ON`; experimental and minimal; see [frontend-motif.md](frontend-motif.md) |
+| `em34xx-motif` | frontend_motif, runtime | X11 (Linux, the BSDs); `EM34XX_FRONTEND_MOTIF` AUTO/ON/OFF; em34xx-qt's functions; see [frontend-motif.md](frontend-motif.md) |
 
 Beside them, `tn5250-probe` (`src/tools`, links `em34xx_telnet` only) is a
 stand-alone TN5250 client for testing ([tn5250.md](tn5250.md)).
