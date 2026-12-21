@@ -49,6 +49,10 @@ libX11, not XQuartz's.
   the terminal does its own typematic. Key events are taken ahead of the
   translation manager, so Motif's bindings (Tab traversal, F10 to the menu
   bar) never see them. Losing focus releases every key held.
+- **Losing the X server:** Xlib ends the process from its I/O error
+  handler, so `run()` never returns. The front end's handler stops the
+  emulator (`Application::finish()`) and writes battery-backed RAM
+  (`flush_persistent_state`) first; the exit status is Xlib's, 1.
 
 ## Tested (observed, macOS 27, Homebrew Motif 2.3.8, XQuartz's Xvfb over TCP)
 
@@ -61,13 +65,25 @@ libX11, not XQuartz's.
 - A resized window refits and recentres the picture.
 - Without a display the program ends with the error above.
 
+## Tested (observed, FreeBSD 15.2 arm64, open-motif 2.3.8, Xvfb, xdotool)
+
+- Builds with the base clang, no warnings; Qt's front end configures
+  beside it.
+- As on macOS: the 3477 and the 3487 reach Offline Setup; xdotool keys
+  move the cursor; a held key gave 24 presses from the server and one
+  make to the terminal; Power Off / Power On change the title; Quit exits
+  with 0; a resized window refits.
+- The user's X resources win over the Xft fallbacks: with a CDE/VUE
+  `~/.Xdefaults` naming Bitstream bitmap fonts Xvfb lacks, Motif warns
+  ("Cannot convert string ... to type FontStruct") and the menu falls back
+  to the server's default font.
+- Before the I/O error handler, killing the X server ended the process
+  and `--nvram` was not written; quitting from the menu wrote it.
+
 ## Not done / untested
 
 - A real keyboard on XQuartz or on Linux (only XTest under Xvfb, whose
   keymap is the evdev one); a window manager (title bar, close box).
 - Connections, profiles, settings, ROM manager, keymap editor, output
   tray, printing, clipboard, sound settings: none.
-- The X server going away: Xlib's default I/O error handler exits the
-  process without `Application::finish()` (hypothesis: battery-backed RAM
-  given with `--nvram` is then not written).
 - HiDPI, MIT-SHM, keymap changes while running (`MappingNotify`).

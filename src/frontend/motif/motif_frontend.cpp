@@ -56,6 +56,24 @@ String kFallbackResources[] = {
     nullptr,
 };
 
+// The X server gone (killed, the session ended, the network dropped):
+// Xlib calls this and then exits the process, so the run() that would have
+// returned and let Application finish never does. Stop the emulator and
+// write battery-backed RAM (--nvram) here instead. Main thread only, like
+// every Xlib call that can get here.
+Application* g_app_for_io_error = nullptr;
+
+int on_x_io_error(Display* dpy) {
+    LOG_ERROR("video", "lost the connection to the X display %s", dpy ? DisplayString(dpy) : "");
+    if (Application* app = g_app_for_io_error) {
+        g_app_for_io_error = nullptr;
+        app->finish();
+        std::string error;
+        app->flush_persistent_state(error);   // logs its own errors
+    }
+    return 0;   // Xlib exits with status 1
+}
+
 class MotifFrontend : public Frontend {
 public:
     MotifFrontend() = default;
@@ -547,9 +565,12 @@ bool MotifFrontend::run(Application& app, const FrontendOptions& opts, std::stri
         fcntl(fd, F_SETFD, FD_CLOEXEC);
     }
     if (!open_display(error)) return false;
+    g_app_for_io_error = &app;
+    XSetIOErrorHandler(on_x_io_error);
     struct Teardown {
         MotifFrontend& f;
         ~Teardown() {
+            g_app_for_io_error = nullptr;
             f.emu_->set_display_callback(nullptr);
             if (f.ximage_) {
                 f.ximage_->data = nullptr;
