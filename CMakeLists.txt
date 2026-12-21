@@ -191,7 +191,7 @@ message(STATUS "Cocoa front end (em34xx.app): ${EM34XX_HAVE_COCOA}")
 option(EM34XX_FRONTEND_MOTIF "Experimental Motif front end (em34xx-motif, X11)" OFF)
 if(EM34XX_FRONTEND_MOTIF)
   find_package(PkgConfig REQUIRED)
-  pkg_check_modules(EM34XX_XT REQUIRED IMPORTED_TARGET x11 xt)
+  pkg_check_modules(EM34XX_XT REQUIRED IMPORTED_TARGET x11 xt libpng fontconfig freetype2)
   find_path(EM34XX_MOTIF_INCLUDE_DIR Xm/Xm.h HINTS ${EM34XX_XT_INCLUDE_DIRS} REQUIRED)
   find_library(EM34XX_MOTIF_LIBRARY Xm HINTS ${EM34XX_XT_LIBRARY_DIRS} REQUIRED)
 endif()
@@ -497,16 +497,40 @@ if(EM34XX_HAVE_SDL)
   target_link_libraries(${EM34XX_EXE_SDL} PRIVATE em34xx_frontend_sdl em34xx_devtools em34xx_warnings)
 endif()
 
-# em34xx-motif: experimental Motif window (docs/frontend-motif.md); the
-# emulator's command line, no developer tooling.
+# em34xx-motif: the Motif GUI for X11 (docs/frontend-motif.md), em34xx-qt's
+# functions; end-user build, no developer tooling.
 if(EM34XX_FRONTEND_MOTIF)
+  # The toolbar and status glyphs (em34xx-qt's PNGs), embedded.
+  set(_em34xx_motif_glyphs_cpp ${CMAKE_CURRENT_BINARY_DIR}/motif_glyphs.cpp)
+  file(GLOB _em34xx_motif_glyph_pngs CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/frontend/qt/res/glyphs/*.png)
+  add_custom_command(OUTPUT ${_em34xx_motif_glyphs_cpp}
+    COMMAND ${CMAKE_COMMAND} -DDIR=${PROJECT_SOURCE_DIR}/src/frontend/qt/res/glyphs -DOUT=${_em34xx_motif_glyphs_cpp}
+            -P ${PROJECT_SOURCE_DIR}/src/frontend/motif/embed_glyphs.cmake
+    DEPENDS ${_em34xx_motif_glyph_pngs} ${PROJECT_SOURCE_DIR}/src/frontend/motif/embed_glyphs.cmake
+    COMMENT "Embedding the Motif front end's glyphs")
+  # About's third-party notices, embedded (kMotifNotices).
+  set(_em34xx_motif_notices_cpp ${CMAKE_CURRENT_BINARY_DIR}/motif_notices.cpp)
+  add_custom_command(OUTPUT ${_em34xx_motif_notices_cpp}
+    COMMAND ${CMAKE_COMMAND} -DIN=${PROJECT_SOURCE_DIR}/src/frontend/motif/notices.txt -DOUT=${_em34xx_motif_notices_cpp}
+            -DNAME=kMotifNotices -P ${PROJECT_SOURCE_DIR}/src/frontend/motif/embed_text.cmake
+    DEPENDS ${PROJECT_SOURCE_DIR}/src/frontend/motif/notices.txt ${PROJECT_SOURCE_DIR}/src/frontend/motif/embed_text.cmake
+    COMMENT "Embedding the Motif front end's notices")
   em34xx_library(em34xx_frontend_motif
     src/frontend/motif/motif_frontend.cpp
+    src/frontend/motif/motif_screen.cpp
+    src/frontend/motif/motif_util.cpp
     src/frontend/motif/motif_keys.cpp
+    src/frontend/motif/motif_dialogs_app.cpp
+    src/frontend/motif/motif_dialogs_profile.cpp
+    src/frontend/motif/motif_dialogs_trust.cpp
+    src/frontend/motif/motif_output_tray.cpp
+    src/frontend/motif/motif_printer_fonts.cpp
+    ${_em34xx_motif_glyphs_cpp}
+    ${_em34xx_motif_notices_cpp}
   )
   target_include_directories(em34xx_frontend_motif SYSTEM PRIVATE ${EM34XX_MOTIF_INCLUDE_DIR})
   target_link_libraries(em34xx_frontend_motif PUBLIC em34xx_runtime
-    PRIVATE ${EM34XX_MOTIF_LIBRARY} PkgConfig::EM34XX_XT)
+    PRIVATE em34xx_version_header ${EM34XX_MOTIF_LIBRARY} PkgConfig::EM34XX_XT)
   add_executable(${EM34XX_EXE_MOTIF} src/main_motif.cpp)
   target_link_libraries(${EM34XX_EXE_MOTIF} PRIVATE em34xx_frontend_motif em34xx_warnings)
 endif()
