@@ -55,6 +55,12 @@ String kFallbackResources[] = {
     const_cast<char*>("*toolTipEnable: True"),
     const_cast<char*>("*toolTipPostDelay: 600"),
     const_cast<char*>("*drawing.background: black"),
+    const_cast<char*>("*XmToggleButton.indicatorOn: INDICATOR_CHECK_BOX"),
+    const_cast<char*>("*XmToggleButtonGadget.indicatorOn: INDICATOR_CHECK_BOX"),
+    const_cast<char*>("*XmToggleButton.selectColor: #1c5fb4"),
+    const_cast<char*>("*XmToggleButton.alignment: ALIGNMENT_BEGINNING"),
+    const_cast<char*>("*XmToggleButtonGadget.alignment: ALIGNMENT_BEGINNING"),
+    const_cast<char*>("*XmToggleButtonGadget.selectColor: #1c5fb4"),
     nullptr,
 };
 
@@ -122,6 +128,18 @@ int run_message(Widget owner, unsigned char type, const std::string& text, const
     Widget box = XmCreateMessageDialog(owner_shell(owner), const_cast<char*>("message"), args, n);
     Widget shell = XtParent(box);
     XtVaSetValues(shell, XmNdeleteResponse, XmDO_NOTHING, NULL);
+    // The symbol Motif picks by dialog type was not drawn under Xvfb with
+    // the fallback resources; ask for the named pixmap in the box's colours.
+    if (const char* sym = type == XmDIALOG_ERROR         ? "xm_error"
+                          : type == XmDIALOG_WARNING     ? "xm_warning"
+                          : type == XmDIALOG_QUESTION    ? "xm_question"
+                          : type == XmDIALOG_INFORMATION ? "xm_information"
+                                                         : nullptr) {
+        Pixel fg = 0, bg = 0;
+        XtVaGetValues(box, XmNforeground, &fg, XmNbackground, &bg, NULL);
+        Pixmap pm = XmGetPixmap(XtScreen(box), const_cast<char*>(sym), fg, bg);
+        if (pm != XmUNSPECIFIED_PIXMAP) XtVaSetValues(box, XmNsymbolPixmap, pm, NULL);
+    }
     struct State {
         int result = XmCR_CANCEL;
         bool done = false;
@@ -292,9 +310,10 @@ void set_field_text(Widget w, const std::string& value) {
 }
 
 Widget text_view(Widget parent, const std::string& value, int rows, int columns, const char* name) {
-    Arg args[6];
+    Arg args[7];
     int n = 0;
     XtSetArg(args[n], XmNeditMode, XmMULTI_LINE_EDIT); ++n;
+    XtSetArg(args[n], XmNscrollHorizontal, False); ++n;
     XtSetArg(args[n], XmNeditable, False); ++n;
     XtSetArg(args[n], XmNcursorPositionVisible, False); ++n;
     XtSetArg(args[n], XmNrows, short(rows)); ++n;
@@ -477,6 +496,7 @@ Dialog::Dialog(Widget owner, const std::string& title, const char* name) {
                                          XmNbottomWidget, buttons_, XmNbottomOffset, 8, NULL);
     content_ = XtVaCreateManagedWidget("content", xmRowColumnWidgetClass, form_, XmNorientation, XmVERTICAL,
                                        XmNpacking, XmPACK_TIGHT, XmNspacing, 6, XmNmarginWidth, 0, XmNmarginHeight, 0,
+                                       XmNisAligned, False,
                                        XmNtopAttachment, XmATTACH_FORM, XmNleftAttachment, XmATTACH_FORM,
                                        XmNrightAttachment, XmATTACH_FORM, XmNbottomAttachment, XmATTACH_WIDGET,
                                        XmNbottomWidget, sep, XmNbottomOffset, 8, NULL);
