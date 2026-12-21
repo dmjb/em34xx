@@ -521,19 +521,23 @@ void fit_list(Widget l, int columns) {
     if (!box) return;
     Widget sw = XtParent(l);
     XmRenderTable rt = nullptr;
-    Dimension margin = 0, highlight = 0, shadow = 0, spacing = 0, sw_shadow = 0, bar_width = 0;
-    Widget bar = nullptr;
+    Dimension margin = 0, highlight = 0, shadow = 0, spacing = 0, sw_shadow = 0, bar_width = 0, hbar_height = 0;
+    Widget bar = nullptr, hbar = nullptr;
     XtVaGetValues(l, XmNrenderTable, &rt, XmNlistMarginWidth, &margin, XmNhighlightThickness, &highlight,
                   XmNshadowThickness, &shadow, NULL);
-    XtVaGetValues(sw, XmNspacing, &spacing, XmNshadowThickness, &sw_shadow, XmNverticalScrollBar, &bar, NULL);
+    XtVaGetValues(sw, XmNspacing, &spacing, XmNshadowThickness, &sw_shadow, XmNverticalScrollBar, &bar,
+                  XmNhorizontalScrollBar, &hbar, NULL);
     if (bar) XtVaGetValues(bar, XmNwidth, &bar_width, NULL);
+    if (hbar) XtVaGetValues(hbar, XmNheight, &hbar_height, NULL);
     XmStr ten("0000000000");
     const int text = rt ? std::max(8, columns) * int(XmStringWidth(rt, ten)) / 10 : std::max(8, columns) * 8;
     const int width = text + 2 * (margin + highlight + shadow + sw_shadow) + spacing + bar_width;
-    // The height for its rows, in this font: the list's preferred height.
+    // The height for its rows, in this font (the list's preferred height),
+    // and room for a horizontal scroll bar, so that one does not hide a row.
     XtWidgetGeometry pref{};
     XtQueryGeometry(l, nullptr, &pref);
-    const int height = (pref.request_mode & CWHeight ? int(pref.height) : 100) + 2 * sw_shadow;
+    const int height =
+        (pref.request_mode & CWHeight ? int(pref.height) : 100) + 2 * sw_shadow + spacing + hbar_height;
     set_list_size(l, width, height);
 }
 
