@@ -180,6 +180,12 @@ On FreeBSD 15.2 arm64 with open-motif 2.3.8, Xvfb and xdotool:
   `~/.Xdefaults` naming Bitstream bitmap fonts Xvfb lacks, Motif warns
   ("Cannot convert string ... to type FontStruct") and falls back to the
   server's fonts.
+- With that `~/.Xdefaults` the first-start ROM dialog crashed (SIGSEGV in
+  `XmStringExtent`): its font resources landed in the Xft renditions the
+  code creates for the ROM table and About's heading, and Motif measured
+  the bitmap font as an Xft one. Renditions made in code now pass
+  `XmNfont` NULL; the ROM dialog, About, Settings, the keymap editor and
+  the output tray then open with those resources.
 
 ## Not done / untested
 
