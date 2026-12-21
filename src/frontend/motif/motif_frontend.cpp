@@ -585,7 +585,7 @@ Widget MainWindow::item(Widget m, const char* label, char mnemonic, std::functio
 Widget MainWindow::radio(Widget m, const char* label, char mnemonic, std::function<void()> fn) {
     XmStr l(label);
     Widget t = XtVaCreateManagedWidget("radio", xmToggleButtonWidgetClass, m, XmNlabelString, (XmString)l,
-                                       XmNindicatorType, XmONE_OF_MANY, XmNvisibleWhenOff, True, NULL);
+                                       XmNindicatorType, XmONE_OF_MANY_ROUND, XmNvisibleWhenOff, True, NULL);
     if (mnemonic) XtVaSetValues(t, XmNmnemonic, KeySym(mnemonic), NULL);
     auto shared = std::make_shared<std::function<void()>>(std::move(fn));
     on(t, XmNvalueChangedCallback, [this, t, shared] {

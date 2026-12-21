@@ -184,25 +184,45 @@ elseif(_em34xx_cocoa STREQUAL "ON")
 endif()
 message(STATUS "Cocoa front end (em34xx.app): ${EM34XX_HAVE_COCOA}")
 
-# EM34XX_FRONTEND_MOTIF  ON: build the experimental `em34xx-motif` (Motif on
-#                        X11; docs/frontend-motif.md); OFF (default): skip it.
-# Motif, Xt and Xlib come from the system (pkg-config for x11 and xt, Xm
-# beside them), not from vcpkg.
-option(EM34XX_FRONTEND_MOTIF "Experimental Motif front end (em34xx-motif, X11)" OFF)
-if(EM34XX_FRONTEND_MOTIF)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(EM34XX_XT REQUIRED IMPORTED_TARGET x11 xt libpng fontconfig freetype2)
-  find_path(EM34XX_MOTIF_INCLUDE_DIR Xm/Xm.h HINTS ${EM34XX_XT_INCLUDE_DIRS} REQUIRED)
-  find_library(EM34XX_MOTIF_LIBRARY Xm HINTS ${EM34XX_XT_LIBRARY_DIRS} REQUIRED)
+# EM34XX_FRONTEND_MOTIF  AUTO (default): build `em34xx-motif` (Motif on X11;
+#                        docs/frontend-motif.md) on Linux and the BSDs when
+#                        Motif, Xt, libpng and fontconfig are found
+#                        ON: fail configuration without them (also on macOS,
+#                        with Homebrew's openmotif and XQuartz); OFF: skip it
+# Motif, Xt and Xlib come from the system (pkg-config for x11, xt, libpng,
+# fontconfig and freetype2; Xm beside them), not from vcpkg.
+set(EM34XX_FRONTEND_MOTIF AUTO CACHE STRING "Motif front end (em34xx-motif, X11): AUTO, ON or OFF")
+set_property(CACHE EM34XX_FRONTEND_MOTIF PROPERTY STRINGS AUTO ON OFF)
+string(TOUPPER "${EM34XX_FRONTEND_MOTIF}" _em34xx_motif)
+if(NOT _em34xx_motif MATCHES "^(AUTO|ON|OFF)$")
+  message(FATAL_ERROR "EM34XX_FRONTEND_MOTIF must be AUTO, ON or OFF (got '${EM34XX_FRONTEND_MOTIF}')")
 endif()
-message(STATUS "Motif front end (em34xx-motif): ${EM34XX_FRONTEND_MOTIF}")
+set(EM34XX_HAVE_MOTIF OFF)
+if(_em34xx_motif STREQUAL "ON" OR (_em34xx_motif STREQUAL "AUTO" AND UNIX AND NOT APPLE))
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(EM34XX_XT QUIET IMPORTED_TARGET x11 xt libpng fontconfig freetype2)
+  endif()
+  if(EM34XX_XT_FOUND)
+    find_path(EM34XX_MOTIF_INCLUDE_DIR Xm/Xm.h HINTS ${EM34XX_XT_INCLUDE_DIRS})
+    find_library(EM34XX_MOTIF_LIBRARY Xm HINTS ${EM34XX_XT_LIBRARY_DIRS})
+  endif()
+  if(EM34XX_XT_FOUND AND EM34XX_MOTIF_INCLUDE_DIR AND EM34XX_MOTIF_LIBRARY)
+    set(EM34XX_HAVE_MOTIF ON)
+  elseif(_em34xx_motif STREQUAL "ON")
+    message(FATAL_ERROR "EM34XX_FRONTEND_MOTIF=ON, but Motif (Xm/Xm.h, libXm) or the pkg-config packages x11, xt, "
+                        "libpng, fontconfig and freetype2 were not found (install libmotif-dev / motif-devel / "
+                        "open-motif, or configure with -DEM34XX_FRONTEND_MOTIF=OFF)")
+  endif()
+endif()
+message(STATUS "Motif front end (em34xx-motif): ${EM34XX_HAVE_MOTIF}")
 
 # Executable names, one variable per target so they can change in one place.
 set(EM34XX_EXE_SDL em34xx)                 # SDL3 window + developer tooling
 set(EM34XX_EXE_HEADLESS em34xx-headless)   # no window, monitor on stdin/stdout
 set(EM34XX_EXE_WIN32 em34xxw)              # native Win32 GUI (end-user), WIN32 only
 set(EM34XX_EXE_QT em34xx-qt)               # Qt 6 GUI (end-user), Linux and the BSDs
-set(EM34XX_EXE_MOTIF em34xx-motif)         # Motif GUI (experimental), X11
+set(EM34XX_EXE_MOTIF em34xx-motif)         # Motif GUI (end-user), X11: Linux and the BSDs
 set(EM34XX_EXE_COCOA em34xx)               # Cocoa GUI, bundled as em34xx.app (target em34xx_app), APPLE only
 find_package(replxx CONFIG REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
@@ -499,7 +519,7 @@ endif()
 
 # em34xx-motif: the Motif GUI for X11 (docs/frontend-motif.md), em34xx-qt's
 # functions; end-user build, no developer tooling.
-if(EM34XX_FRONTEND_MOTIF)
+if(EM34XX_HAVE_MOTIF)
   # The toolbar and status glyphs (em34xx-qt's PNGs), embedded.
   set(_em34xx_motif_glyphs_cpp ${CMAKE_CURRENT_BINARY_DIR}/motif_glyphs.cpp)
   file(GLOB _em34xx_motif_glyph_pngs CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/frontend/qt/res/glyphs/*.png)
