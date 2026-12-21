@@ -35,6 +35,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <csignal>
+#include <mutex>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
@@ -422,11 +425,22 @@ struct PrintTask {
     std::string error;   // set before done
     std::atomic<bool> done{false};
     std::thread thread;
+    // The print command's process group while it runs (0 otherwise), so
+    // that quitting can stop one that hangs; under the mutex, and cleared
+    // before the child is reaped so its id is never another process's.
+    std::mutex child_mutex;
+    pid_t child = 0;
+    std::atomic<bool> cancelled{false};
 };
 
-// Run `command` (through /bin/sh) with the file `input` on its standard
-// input; false with what it said when it fails.
-bool run_print_command(const std::string& command, const std::string& input, std::string& error) {
+// Run `command` (through /bin/sh, in a process group of its own recorded in
+// `t`) with the file `input` on its standard input; false with what it said
+// when it fails.
+bool run_print_command(PrintTask& t, const std::string& command, const std::string& input, std::string& error) {
+    if (t.cancelled.load()) {
+        error = "Printing was cancelled.";
+        return false;
+    }
     int pipefd[2];
     if (pipe(pipefd) != 0) {
         error = std::string("Cannot start the print command: ") + std::strerror(errno);
@@ -442,6 +456,7 @@ bool run_print_command(const std::string& command, const std::string& input, std
     const pid_t child = fork();
     if (child == 0) {
         // Only async-signal-safe calls here: the parent has threads.
+        setpgid(0, 0);
         dup2(in, 0);
         dup2(pipefd[1], 1);
         dup2(pipefd[1], 2);
@@ -458,6 +473,11 @@ bool run_print_command(const std::string& command, const std::string& input, std
         close(pipefd[0]);
         return false;
     }
+    setpgid(child, child);   // also here: no race with a kill before the child's own call
+    {
+        std::lock_guard<std::mutex> lock(t.child_mutex);
+        t.child = child;
+    }
     std::string said;
     char buf[512];
     for (;;) {
@@ -469,6 +489,14 @@ bool run_print_command(const std::string& command, const std::string& input, std
         }
     }
     close(pipefd[0]);
+    // Wait for the end without reaping, forget the id, then reap.
+    siginfo_t info{};
+    while (waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {
+    }
+    {
+        std::lock_guard<std::mutex> lock(t.child_mutex);
+        t.child = 0;
+    }
     int status = 0;
     while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
     }
@@ -534,7 +562,7 @@ void run_print(PrintTask& t) {
         t.error = "The selected printouts have no pages to print.";
         return;
     }
-    if (t.settings.to_command) run_print_command(t.settings.command, path, t.error);
+    if (t.settings.to_command) run_print_command(t, t.settings.command, path, t.error);
 }
 
 std::vector<std::shared_ptr<PrintTask>>& print_tasks() {
@@ -621,7 +649,7 @@ public:
 
         // The jobs, left.
         list_ = list(form, 20, 60, true, "jobs");
-        XtVaSetValues(XtParent(list_), XmNtopAttachment, XmATTACH_FORM, XmNleftAttachment, XmATTACH_FORM,
+        XtVaSetValues(list_outer(list_), XmNtopAttachment, XmATTACH_FORM, XmNleftAttachment, XmATTACH_FORM,
                       XmNrightAttachment, XmATTACH_POSITION, XmNrightPosition, 55, XmNbottomAttachment,
                       XmATTACH_WIDGET, XmNbottomWidget, row, XmNbottomOffset, 8, NULL);
         set_render_table();
@@ -631,7 +659,7 @@ public:
 
         // Page navigation over the page, right.
         Widget nav = XtVaCreateManagedWidget("nav", xmFormWidgetClass, form, XmNtopAttachment, XmATTACH_FORM,
-                                             XmNleftAttachment, XmATTACH_WIDGET, XmNleftWidget, XtParent(list_),
+                                             XmNleftAttachment, XmATTACH_WIDGET, XmNleftWidget, list_outer(list_),
                                              XmNleftOffset, 8, XmNrightAttachment, XmATTACH_FORM, NULL);
         // The label first: siblings created later stack above it, so while
         // the form lays a new text out the label never covers a button.
@@ -648,7 +676,7 @@ public:
         scroll_ = XtVaCreateManagedWidget(
             "pageView", xmScrolledWindowWidgetClass, form, XmNscrollingPolicy, XmAUTOMATIC, XmNscrollBarDisplayPolicy,
             XmAS_NEEDED, XmNtopAttachment, XmATTACH_WIDGET, XmNtopWidget, nav, XmNtopOffset, 4, XmNleftAttachment,
-            XmATTACH_WIDGET, XmNleftWidget, XtParent(list_), XmNleftOffset, 8, XmNrightAttachment, XmATTACH_FORM,
+            XmATTACH_WIDGET, XmNleftWidget, list_outer(list_), XmNleftOffset, 8, XmNrightAttachment, XmATTACH_FORM,
             XmNbottomAttachment, XmATTACH_WIDGET, XmNbottomWidget, row, XmNbottomOffset, 8, NULL);
         // A dark surround, as em34xx-qt's.
         Pixel dark = 0;
@@ -1130,7 +1158,31 @@ void refresh_output_tray() {
 void close_output_tray() {
     close_window();
     // The main window goes: prints still running finish first (they hold
-    // their tray and fonts), unreported.
+    // their tray and fonts), unreported. A print command still running
+    // after 10 seconds (lpr waiting for a spooler) is stopped: SIGTERM to
+    // its process group, SIGKILL 2 seconds later.
+    using Clock = std::chrono::steady_clock;
+    auto all_done = [] {
+        for (const auto& t : print_tasks())
+            if (!t->done.load()) return false;
+        return true;
+    };
+    auto wait_until = [&](Clock::time_point deadline) {
+        while (!all_done() && Clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    };
+    auto stop = [](int sig) {
+        for (const auto& t : print_tasks()) {
+            t->cancelled = true;
+            std::lock_guard<std::mutex> lock(t->child_mutex);
+            if (t->child > 0) kill(-t->child, sig);
+        }
+    };
+    wait_until(Clock::now() + std::chrono::seconds(10));
+    if (!all_done()) {
+        stop(SIGTERM);
+        wait_until(Clock::now() + std::chrono::seconds(2));
+        if (!all_done()) stop(SIGKILL);
+    }
     for (const auto& t : print_tasks())
         if (t->thread.joinable()) t->thread.join();
     print_tasks().clear();

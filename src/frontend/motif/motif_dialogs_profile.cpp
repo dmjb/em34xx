@@ -104,47 +104,6 @@ Widget form_row(Widget parent, const std::string& text, Widget& label_out) {
     return row;
 }
 
-// The items of an option menu made by option_menu(), replaced. `greyed`
-// items are drawn in grey but stay selectable (em34xx-qt's model list:
-// choosing one offers to import its ROM images). `changed` gets the index.
-void fill_option(Widget opt, const std::vector<std::string>& items, int selected, const std::vector<bool>& greyed,
-                 const std::function<void(int)>& changed) {
-    Widget pulldown = nullptr;
-    XtVaGetValues(opt, XmNsubMenuId, &pulldown, NULL);
-    if (!pulldown) return;
-    WidgetList kids = nullptr;
-    Cardinal count = 0;
-    XtVaGetValues(pulldown, XmNchildren, &kids, XmNnumChildren, &count, NULL);
-    const std::vector<Widget> old(kids, kids + count);
-    for (Widget w : old) {
-        // Destruction may be deferred to the end of the current callback:
-        // until then the item must not answer to an index.
-        XtPointer data = nullptr;
-        XtVaGetValues(w, XmNuserData, &data, NULL);
-        if (intptr_t(data) == -1) continue;   // already on its way out
-        XtVaSetValues(w, XmNuserData, (XtPointer)(intptr_t)-1, NULL);
-        XtUnmanageChild(w);
-        XtDestroyWidget(w);
-    }
-    auto cb = std::make_shared<std::function<void(int)>>(changed);
-    Widget chosen = nullptr;
-    for (size_t i = 0; i < items.size(); ++i) {
-        XmStr s(items[i]);
-        Widget b = XtVaCreateManagedWidget("item", xmPushButtonWidgetClass, pulldown, XmNlabelString, (XmString)s,
-                                           XmNuserData, (XtPointer)(intptr_t)i, NULL);
-        if (i < greyed.size() && greyed[i]) {
-            Pixel grey = 0;
-            XtVaGetValues(b, XmNbottomShadowColor, &grey, NULL);
-            XtVaSetValues(b, XmNforeground, grey, NULL);
-        }
-        if (int(i) == selected || !chosen) chosen = b;
-        on(b, XmNactivateCallback, [cb, i, b] {
-            if (*cb) guarded(b, [&] { (*cb)(int(i)); });
-        });
-    }
-    if (chosen) XtVaSetValues(opt, XmNmenuHistory, chosen, NULL);
-}
-
 // A non-editable drop-down list (XmComboBox): a long list (font families)
 // scrolls where an option menu would run off the screen.
 Widget drop_down(Widget parent, const std::vector<std::string>& items, int selected, int visible = 12) {
@@ -511,7 +470,7 @@ bool profile_editor_dialog(Widget owner, Profile& p_in, ProfileEditMode mode, co
             if (v.id == select) sel = int(choices.size());
             choices.push_back(TerminalChoice{m, &v, ready});
         }
-        fill_option(model, items, sel, greyed, [&](int i) { model_changed(i); });
+        set_option_items(model, items, sel, [&](int i) { model_changed(i); }, greyed);
         model_sel = sel;
     };
     // The tubes the selected variant can be shown with; a colour unit has
@@ -530,7 +489,7 @@ bool profile_editor_dialog(Widget owner, Profile& p_in, ProfileEditMode mode, co
             }
         if (items.empty()) items.push_back(v ? "Colour" : "");
         tube_sel = tube_ids.empty() ? 0 : at;
-        fill_option(tube, items, tube_sel, {}, [&](int i) {
+        set_option_items(tube, items, tube_sel, [&](int i) {
             tube_sel = i;
             p.phosphor = tube_sel >= 0 && size_t(tube_sel) < tube_ids.size() ? tube_ids[size_t(tube_sel)] : "";
         });
@@ -769,12 +728,7 @@ std::string profile_manager_dialog(Widget owner, const UserDirs& dirs, const App
     Widget body = hbox(d.content(), "body", 10);
     XtVaSetValues(body, XmNentryVerticalAlignment, XmALIGNMENT_BEGINNING, NULL);
     Widget names_list = list(body, 14, 34);
-    // The list shrinks to its items when they change: em34xx-qt's minimum
-    // size (280 x 260), kept after every fill below.
-    auto size_list = [names_list] {
-        XtVaSetValues(names_list, XmNwidth, Dimension(260), NULL);
-        XtVaSetValues(XtParent(names_list), XmNheight, Dimension(280), NULL);
-    };
+    set_list_size(names_list, 260, 280);   // em34xx-qt's minimum size
     Widget column = vbox(body, "column", 4);
     std::vector<std::string> names;
     std::string chosen;
@@ -797,7 +751,6 @@ std::string profile_manager_dialog(Widget owner, const UserDirs& dirs, const App
             if (names[i] == select) sel = int(i);
         }
         set_list_items(names_list, shown);
-        size_list();
         select_list_item(names_list, sel);
         fit_buttons();
     };
@@ -878,11 +831,6 @@ std::string profile_manager_dialog(Widget owner, const UserDirs& dirs, const App
     });
     on(names_list, XmNbrowseSelectionCallback, [&] { fit_buttons(); });
     fill(std::string());
-    // Again once the dialog is laid out: managing it sizes the list to its
-    // items.
-    after(0, [&d, size_list] {
-        if (d.is_open()) size_list();
-    });
     d.set_initial_focus(names_list);
     if (d.run() != 1) return std::string();
     return chosen;

@@ -217,6 +217,7 @@ bool rom_manager_dialog(Widget owner, const UserDirs& dirs, const Model* require
     set_render_table(heading, mono);
     Widget rom_list = list(c, 10, 90, false, "romList");
     set_render_table(rom_list, mono);
+    fit_list(rom_list, 90);
     {
         // Line the heading up with the list's text.
         Dimension list_margin = 0, highlight = 0, shadow = 0;
@@ -227,7 +228,6 @@ bool rom_manager_dialog(Widget owner, const UserDirs& dirs, const Model* require
     label(c, "ROM folder: " + printable(dirs.roms()));
 
     std::vector<RomStatusRow> rows;
-    Dimension list_width = 0;
     auto fill = [&] {
         const std::vector<int> sel = list_selection(rom_list);
         const int keep = sel.empty() ? 0 : sel.front();
@@ -268,8 +268,8 @@ bool rom_manager_dialog(Widget owner, const UserDirs& dirs, const Model* require
             XmStr xs(line);
             want = std::max(want, XmStringWidth(mono.get(), xs));
         }
-        list_width = Dimension(std::clamp(want + 40, 400, 1000));
-        XtVaSetValues(rom_list, XmNwidth, list_width, NULL);
+        const int list_width = std::clamp(int(want) + 40, 400, 1000);
+        set_list_size(rom_list, list_width, 0);
         if (!lines.empty()) select_list_item(rom_list, std::clamp(keep, 0, int(lines.size()) - 1));
     };
     fill();
@@ -311,13 +311,7 @@ bool rom_manager_dialog(Widget owner, const UserDirs& dirs, const Model* require
     d.set_cancel_result(0);
     if (must_import) d.set_default_button(import);
     d.set_initial_focus(must_import ? import : rom_list);
-    // The list takes its width only once the dialog is up.
-    auto alive = std::make_shared<bool>(true);
-    after(0, [alive, rom_list, &list_width] {
-        if (*alive) XtVaSetValues(rom_list, XmNwidth, list_width, NULL);
-    });
     d.run();
-    *alive = false;
     if (required) return model_roms_ready(*required, dirs.roms(), required_variant);
     return !need_any || !ready_models(dirs.roms()).empty();
 }

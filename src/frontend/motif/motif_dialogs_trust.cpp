@@ -409,6 +409,7 @@ bool keymap_dialog(Widget owner, KeymapFile& file_in) {
     // motif_util's fallback resources (XmText's).
     for (Widget w : {header, entries})
         XtVaSetValues(w, XtVaTypedArg, XmNrenderTable, XmRString, "mono", 5, NULL);
+    fit_list(entries, 72);
     // The header's text where the list's starts (its shadow and highlight).
     XtVaSetValues(header, XmNmarginWidth, 5, NULL);
     Widget column = vbox(row, "buttons", 4);

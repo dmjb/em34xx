@@ -78,10 +78,14 @@ Homebrew's libX11, not XQuartz's. Motif 2.3 is assumed (Xft fonts,
   resources (`~/.Xdefaults`, `xrdb`) win, so a CDE or VUE look applies as
   set. There is no dark mode of its own; glyphs switch to their dark
   variants when the widget background is dark.
-- **Dialogs:** full-application modal `XmDialogShell`s, centred on their
-  owner (on the screen before the main window exists). Escape is the
-  cancel button and the window manager's close box gives the cancel
-  result. `XmList` has one column, so tables (ROM images, keymap, tray
+- **Dialogs:** full-application modal `XmDialogShell`s, as em34xx-qt's
+  (`QDialog::exec`), centred on their owner (on the screen before the main
+  window exists); one whose content makes it grow keeps its centre. Escape
+  is the cancel button and the window manager's close box gives the cancel
+  result. Message boxes do not wrap by themselves: text is broken at 72
+  columns, a path longer than a line after its slashes. A list outside an
+  `XmForm` sits in a fixed-size form of its own, because an `XmRowColumn`
+  lays a list out as wide as its widest item. `XmList` has one column, so tables (ROM images, keymap, tray
   jobs) are padded into columns in the monospaced font. The profile
   editor's session tabs are a row of toggle buttons. Motif labels have no
   links: About shows the project page with an Open button.
@@ -96,7 +100,9 @@ Homebrew's libX11, not XQuartz's. Motif 2.3 is assumed (Xft fonts,
   command (default `lpr`, or `lp` when only that is installed; the
   PostScript on its standard input) or to a file. Paper is Letter, A4 or
   Legal, by default from `$PAPERSIZE` or `/etc/papersize`. Printing runs
-  on a worker thread; quitting waits for a print in progress.
+  on a worker thread; quitting waits for a print in progress, and stops a
+  print command still running after 10 seconds (SIGTERM to its process
+  group, SIGKILL 2 seconds later).
 - **File association:** `~/.local/share/applications/em34xx-motif.desktop`
   ("em34xx (Motif)", running this executable by its absolute path) and
   the same MIME type as em34xx-qt; then `update-mime-database`,

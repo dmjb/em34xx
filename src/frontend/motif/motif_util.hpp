@@ -106,12 +106,26 @@ Widget text_view(Widget parent, const std::string& value, int rows, int columns,
 // An option menu (a drop-down choice). `changed` gets the new index.
 Widget option_menu(Widget parent, const std::string& label, const std::vector<std::string>& items, int selected,
                    std::function<void(int)> changed = nullptr, const char* name = "option");
+// Replace an option menu's items. `greyed` items are drawn in grey but stay
+// selectable; `changed` replaces the one given to option_menu().
+void set_option_items(Widget option, const std::vector<std::string>& items, int selected,
+                      std::function<void(int)> changed = nullptr, const std::vector<bool>& greyed = {});
 int option_index(Widget option);
 void set_option_index(Widget option, int index);
 // Grey an item out (and keep it so when the menu's items change).
 void set_option_item_sensitive(Widget option, int index, bool sensitive);
-// A scrolled list; `rows` visible lines.
+// A scrolled list; `rows` visible lines `columns` characters wide (of its
+// render table). In an XmForm the caller attaches list_outer() and the form
+// sizes it; elsewhere it sits in a box of its own whose size holds: Motif
+// would otherwise lay it out as wide as its widest item.
 Widget list(Widget parent, int rows, int columns, bool multiple = false, const char* name = "list");
+// The widget to place or attach (the box or the scrolled window).
+Widget list_outer(Widget list);
+// The box sized again for `columns` and the list's rows, in its render table
+// as it is now (call it after changing the render table).
+void fit_list(Widget list, int columns);
+// The box's size in pixels; 0 keeps a dimension.
+void set_list_size(Widget list, int width, int height);
 void set_list_items(Widget list, const std::vector<std::string>& items);
 // 0-based selected positions.
 std::vector<int> list_selection(Widget list);
@@ -133,7 +147,9 @@ void no_traversal(Widget w);
 // A modal dialog: an XmDialogShell over its owner's shell, centred on it,
 // holding a form with `content()` above a row of buttons. run() shows it
 // and processes events until close() or quitting(); the window manager's
-// close box and Escape choose the cancel button.
+// close box and Escape choose the cancel button. Full-application modal,
+// as em34xx-qt's dialogs (QDialog::exec). When its content makes it grow or
+// shrink it keeps its centre where it was.
 class Dialog {
 public:
     Dialog(Widget owner, const std::string& title, const char* name = "dialog");
@@ -162,6 +178,8 @@ private:
     Widget initial_focus_ = nullptr;
     int result_ = 0, cancel_result_ = 0;
     bool open_ = false, done_ = false, centred_ = false;
+    int last_width_ = 0, last_height_ = 0;
+    static void configured(Widget w, XtPointer self, XEvent* event, Boolean* go_on);
 };
 
 // Whether a modal dialog or message box is open (a trust prompt then waits).

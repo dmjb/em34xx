@@ -82,25 +82,63 @@ void timer_trampoline(XtPointer data, XtIntervalId*) {
     (*fn)();
 }
 
-// Break long lines at spaces: Motif's message boxes do not wrap.
+// Columns of UTF-8 text: its code points.
+size_t columns_of(const std::string& s) {
+    size_t n = 0;
+    for (unsigned char c : s)
+        if ((c & 0xC0) != 0x80) ++n;
+    return n;
+}
+
+// Break long lines for a message box (Motif's do not wrap): at spaces, and
+// a word longer than a line (a path) after its slashes, filling the line it
+// starts on, so the words before it ("(in") do not sit alone.
 std::string wrap(const std::string& text, size_t width = 72) {
     std::string out;
-    size_t line_start = 0;
-    size_t last_space = std::string::npos;
-    for (size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        out += c;
-        if (c == '\n') {
-            line_start = out.size();
-            last_space = std::string::npos;
-            continue;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t nl = text.find('\n', start);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string line = text.substr(start, nl - start);
+        size_t col = 0;
+        bool first = true;
+        for (size_t i = 0; i <= line.size();) {
+            size_t j = line.find(' ', i);
+            if (j == std::string::npos) j = line.size();
+            const std::string word = line.substr(i, j - i);
+            const size_t w = columns_of(word);
+            if (!first && w <= width && col + 1 + w > width) {
+                out += '\n';
+                col = 0;
+                first = true;
+            }
+            if (!first) {
+                out += ' ';
+                ++col;
+            }
+            if (w <= width) {
+                out += word;
+                col += w;
+            } else {
+                for (size_t k = 0; k < word.size();) {
+                    size_t slash = word.find('/', k);
+                    const size_t e = slash == std::string::npos ? word.size() : slash + 1;
+                    const std::string piece = word.substr(k, e - k);
+                    const size_t pw = columns_of(piece);
+                    if (col > 0 && col + pw > width) {
+                        out += '\n';
+                        col = 0;
+                    }
+                    out += piece;
+                    col += pw;
+                    k = e;
+                }
+            }
+            first = false;
+            i = j + 1;
         }
-        if (c == ' ') last_space = out.size() - 1;
-        if (out.size() - line_start > width && last_space != std::string::npos && last_space > line_start) {
-            out[last_space] = '\n';
-            line_start = last_space + 1;
-            last_space = std::string::npos;
-        }
+        if (nl < text.size()) out += '\n';
+        start = nl + 1;
     }
     return out;
 }
@@ -351,29 +389,55 @@ Widget text_view(Widget parent, const std::string& value, int rows, int columns,
     return t;
 }
 
-Widget option_menu(Widget parent, const std::string& text, const std::vector<std::string>& items, int selected,
-                   std::function<void(int)> changed, const char* name) {
-    Widget pulldown = XmCreatePulldownMenu(parent, const_cast<char*>("pulldown"), nullptr, 0);
-    Widget chosen = nullptr;
+void set_option_items(Widget option, const std::vector<std::string>& items, int selected,
+                      std::function<void(int)> changed, const std::vector<bool>& greyed) {
+    Widget pulldown = nullptr;
+    XtVaGetValues(option, XmNsubMenuId, &pulldown, NULL);
+    if (!pulldown) return;
+    WidgetList kids = nullptr;
+    Cardinal count = 0;
+    XtVaGetValues(pulldown, XmNchildren, &kids, XmNnumChildren, &count, NULL);
+    const std::vector<Widget> old(kids, kids + count);
+    for (Widget w : old) {
+        // Destruction waits for the end of the callback in progress (this
+        // may run in an item's own): until then the item must not answer to
+        // an index.
+        XtPointer data = nullptr;
+        XtVaGetValues(w, XmNuserData, &data, NULL);
+        if (intptr_t(data) == -1) continue;   // already on its way out
+        XtVaSetValues(w, XmNuserData, (XtPointer)(intptr_t)-1, NULL);
+        XtUnmanageChild(w);
+        XtDestroyWidget(w);
+    }
     auto cb = std::make_shared<std::function<void(int)>>(std::move(changed));
+    Widget chosen = nullptr;
     for (size_t i = 0; i < items.size(); ++i) {
         XmStr s(items[i]);
         Widget b = XtVaCreateManagedWidget("item", xmPushButtonWidgetClass, pulldown, XmNlabelString, (XmString)s,
                                            XmNuserData, (XtPointer)(intptr_t)i, NULL);
-        if (int(i) == selected) chosen = b;
+        if (i < greyed.size() && greyed[i]) {
+            Pixel grey = 0;
+            XtVaGetValues(b, XmNbottomShadowColor, &grey, NULL);
+            XtVaSetValues(b, XmNforeground, grey, NULL);
+        }
+        if (int(i) == selected || !chosen) chosen = b;
         on(b, XmNactivateCallback, [cb, i, b] {
             if (*cb) guarded(b, [&] { (*cb)(int(i)); });
         });
     }
+    if (chosen) XtVaSetValues(option, XmNmenuHistory, chosen, NULL);
+}
+
+Widget option_menu(Widget parent, const std::string& text, const std::vector<std::string>& items, int selected,
+                   std::function<void(int)> changed, const char* name) {
+    Widget pulldown = XmCreatePulldownMenu(parent, const_cast<char*>("pulldown"), nullptr, 0);
     XmStr l(text);
-    Arg args[3];
+    Arg args[2];
     int n = 0;
     XtSetArg(args[n], XmNsubMenuId, pulldown); ++n;
     XtSetArg(args[n], XmNlabelString, (XmString)l); ++n;
-    if (chosen) {
-        XtSetArg(args[n], XmNmenuHistory, chosen); ++n;
-    }
     Widget opt = XmCreateOptionMenu(parent, const_cast<char*>(name), args, n);
+    set_option_items(opt, items, selected, std::move(changed));
     if (text.empty()) XtUnmanageChild(XmOptionLabelGadget(opt));
     XtManageChild(opt);
     return opt;
@@ -413,19 +477,71 @@ void set_option_item_sensitive(Widget option, int index, bool sensitive) {
     if (Widget b = option_item(option, index)) XtSetSensitive(b, sensitive);
 }
 
+namespace {
+constexpr const char* kListBox = "listBox";
+// The list's own box, or null (a list in a caller's XmForm).
+Widget list_box(Widget l) {
+    Widget box = XtParent(XtParent(l));
+    return box && XmIsForm(box) && std::strcmp(XtName(box), kListBox) == 0 ? box : nullptr;
+}
+} // namespace
+
 Widget list(Widget parent, int rows, int columns, bool multiple, const char* name) {
-    Arg args[5];
+    // XmForm's layout queries a child's preferred size, and XmList prefers
+    // its widest item; a form that never resizes takes the size it is given.
+    Widget box = nullptr;
+    if (!XmIsForm(parent))
+        box = XtVaCreateManagedWidget(kListBox, xmFormWidgetClass, parent, XmNresizePolicy, XmRESIZE_NONE,
+                                      XmNmarginWidth, 0, XmNmarginHeight, 0, XmNshadowThickness, 0, NULL);
+    Arg args[8];
     int n = 0;
     XtSetArg(args[n], XmNvisibleItemCount, rows); ++n;
     XtSetArg(args[n], XmNselectionPolicy, multiple ? XmEXTENDED_SELECT : XmBROWSE_SELECT); ++n;
-    XtSetArg(args[n], XmNscrollBarDisplayPolicy, XmSTATIC); ++n;
+    XtSetArg(args[n], XmNscrollBarDisplayPolicy, XmAS_NEEDED); ++n;
     XtSetArg(args[n], XmNlistSizePolicy, XmCONSTANT); ++n;
-    Widget l = XmCreateScrolledList(parent, const_cast<char*>(name), args, n);
-    // Width in characters: the list sizes to its widest item otherwise.
-    Dimension w = Dimension(std::max(8, columns) * 8 + 24);
-    XtVaSetValues(l, XmNwidth, w, NULL);
+    if (box) {
+        XtSetArg(args[n], XmNtopAttachment, XmATTACH_FORM); ++n;
+        XtSetArg(args[n], XmNbottomAttachment, XmATTACH_FORM); ++n;
+        XtSetArg(args[n], XmNleftAttachment, XmATTACH_FORM); ++n;
+        XtSetArg(args[n], XmNrightAttachment, XmATTACH_FORM); ++n;
+    }
+    Widget l = XmCreateScrolledList(box ? box : parent, const_cast<char*>(name), args, n);
     XtManageChild(l);
+    fit_list(l, columns);
     return l;
+}
+
+Widget list_outer(Widget l) {
+    Widget box = list_box(l);
+    return box ? box : XtParent(l);
+}
+
+void fit_list(Widget l, int columns) {
+    Widget box = list_box(l);
+    if (!box) return;
+    Widget sw = XtParent(l);
+    XmRenderTable rt = nullptr;
+    Dimension margin = 0, highlight = 0, shadow = 0, spacing = 0, sw_shadow = 0, bar_width = 0;
+    Widget bar = nullptr;
+    XtVaGetValues(l, XmNrenderTable, &rt, XmNlistMarginWidth, &margin, XmNhighlightThickness, &highlight,
+                  XmNshadowThickness, &shadow, NULL);
+    XtVaGetValues(sw, XmNspacing, &spacing, XmNshadowThickness, &sw_shadow, XmNverticalScrollBar, &bar, NULL);
+    if (bar) XtVaGetValues(bar, XmNwidth, &bar_width, NULL);
+    XmStr ten("0000000000");
+    const int text = rt ? std::max(8, columns) * int(XmStringWidth(rt, ten)) / 10 : std::max(8, columns) * 8;
+    const int width = text + 2 * (margin + highlight + shadow + sw_shadow) + spacing + bar_width;
+    // The height for its rows, in this font: the list's preferred height.
+    XtWidgetGeometry pref{};
+    XtQueryGeometry(l, nullptr, &pref);
+    const int height = (pref.request_mode & CWHeight ? int(pref.height) : 100) + 2 * sw_shadow;
+    set_list_size(l, width, height);
+}
+
+void set_list_size(Widget l, int width, int height) {
+    Widget box = list_box(l);
+    if (!box) return;
+    if (width > 0) XtVaSetValues(box, XmNwidth, Dimension(width), NULL);
+    if (height > 0) XtVaSetValues(box, XmNheight, Dimension(height), NULL);
 }
 
 void set_list_items(Widget l, const std::vector<std::string>& items) {
@@ -520,6 +636,7 @@ Dialog::Dialog(Widget owner, const std::string& title, const char* name) {
     Widget sep = XtVaCreateManagedWidget("sep", xmSeparatorWidgetClass, form_, XmNleftAttachment, XmATTACH_FORM,
                                          XmNrightAttachment, XmATTACH_FORM, XmNbottomAttachment, XmATTACH_WIDGET,
                                          XmNbottomWidget, buttons_, XmNbottomOffset, 8, NULL);
+    XtAddEventHandler(shell_, StructureNotifyMask, False, configured, this);
     content_ = XtVaCreateManagedWidget("content", xmRowColumnWidgetClass, form_, XmNorientation, XmVERTICAL,
                                        XmNpacking, XmPACK_TIGHT, XmNspacing, 6, XmNmarginWidth, 0, XmNmarginHeight, 0,
                                        XmNisAligned, False,
@@ -530,7 +647,38 @@ Dialog::Dialog(Widget owner, const std::string& title, const char* name) {
 
 Dialog::~Dialog() {
     if (open_) --g_modal;
-    if (shell_) XtDestroyWidget(shell_);
+    if (shell_) {
+        XtRemoveEventHandler(shell_, StructureNotifyMask, False, configured, this);
+        XtDestroyWidget(shell_);
+    }
+}
+
+// The dialog's size changed. Its content's doing (no pointer button held: a
+// window manager resizes by dragging): keep the centre where it was.
+void Dialog::configured(Widget w, XtPointer self, XEvent* event, Boolean*) {
+    auto* d = static_cast<Dialog*>(self);
+    if (event->type == UnmapNotify) {
+        d->last_width_ = d->last_height_ = 0;
+        return;
+    }
+    if (event->type != ConfigureNotify) return;
+    const int width = event->xconfigure.width, height = event->xconfigure.height;
+    const int old_w = d->last_width_, old_h = d->last_height_;
+    d->last_width_ = width;
+    d->last_height_ = height;
+    if (!d->open_ || old_w == 0 || (width == old_w && height == old_h)) return;
+    Window root = 0, child = 0;
+    int rx = 0, ry = 0, wx = 0, wy = 0;
+    unsigned mask = 0;
+    if (XQueryPointer(XtDisplay(w), XtWindow(w), &root, &child, &rx, &ry, &wx, &wy, &mask) &&
+        (mask & (Button1Mask | Button2Mask | Button3Mask | Button4Mask | Button5Mask)))
+        return;
+    Position x = 0, y = 0;
+    XtVaGetValues(w, XmNx, &x, XmNy, &y, NULL);
+    Screen* scr = XtScreen(w);
+    const int nx = std::clamp(int(x) - (width - old_w) / 2, 0, std::max(0, WidthOfScreen(scr) - width));
+    const int ny = std::clamp(int(y) - (height - old_h) / 2, 0, std::max(0, HeightOfScreen(scr) - height));
+    if (nx != x || ny != y) XtVaSetValues(w, XmNx, Position(nx), XmNy, Position(ny), NULL);
 }
 
 Widget Dialog::add_button(const std::string& text, int result, std::function<bool()> fn, bool is_default) {
