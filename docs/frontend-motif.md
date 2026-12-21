@@ -176,6 +176,11 @@ On FreeBSD 15.2 arm64 with open-motif 2.3.8, Xvfb and xdotool:
 - The full version: the window with menus, toolbar and status bar; the
   Connect to Profile manager at start over the running 3483; SIGTERM
   exits with NVRAM, tube and settings written.
+- With the 3483, 3477 and 3487 images (ROM Images shows them present),
+  a profile for each boots its model: the 3483 to its TN3270 screen
+  ("TN3270 failed", no host listening), the 3477 and the 3487 to Offline
+  Setup, the status bar showing one orb per session (three on the 3487);
+  SIGTERM wrote each model's NVRAM.
 - The user's X resources win over the Xft fallbacks: with a CDE/VUE
   `~/.Xdefaults` naming Bitstream bitmap fonts Xvfb lacks, Motif warns
   ("Cannot convert string ... to type FontStruct") and falls back to the
