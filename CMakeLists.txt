@@ -184,11 +184,25 @@ elseif(_em34xx_cocoa STREQUAL "ON")
 endif()
 message(STATUS "Cocoa front end (em34xx.app): ${EM34XX_HAVE_COCOA}")
 
+# EM34XX_FRONTEND_MOTIF  ON: build the experimental `em34xx-motif` (Motif on
+#                        X11; docs/frontend-motif.md); OFF (default): skip it.
+# Motif, Xt and Xlib come from the system (pkg-config for x11 and xt, Xm
+# beside them), not from vcpkg.
+option(EM34XX_FRONTEND_MOTIF "Experimental Motif front end (em34xx-motif, X11)" OFF)
+if(EM34XX_FRONTEND_MOTIF)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(EM34XX_XT REQUIRED IMPORTED_TARGET x11 xt)
+  find_path(EM34XX_MOTIF_INCLUDE_DIR Xm/Xm.h HINTS ${EM34XX_XT_INCLUDE_DIRS} REQUIRED)
+  find_library(EM34XX_MOTIF_LIBRARY Xm HINTS ${EM34XX_XT_LIBRARY_DIRS} REQUIRED)
+endif()
+message(STATUS "Motif front end (em34xx-motif): ${EM34XX_FRONTEND_MOTIF}")
+
 # Executable names, one variable per target so they can change in one place.
 set(EM34XX_EXE_SDL em34xx)                 # SDL3 window + developer tooling
 set(EM34XX_EXE_HEADLESS em34xx-headless)   # no window, monitor on stdin/stdout
 set(EM34XX_EXE_WIN32 em34xxw)              # native Win32 GUI (end-user), WIN32 only
 set(EM34XX_EXE_QT em34xx-qt)               # Qt 6 GUI (end-user), Linux and the BSDs
+set(EM34XX_EXE_MOTIF em34xx-motif)         # Motif GUI (experimental), X11
 set(EM34XX_EXE_COCOA em34xx)               # Cocoa GUI, bundled as em34xx.app (target em34xx_app), APPLE only
 find_package(replxx CONFIG REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
@@ -235,6 +249,7 @@ endif()
 #   em34xx_frontend_qt   Qt 6 front end (Linux, BSD)           -> runtime
 #   em34xx_frontend_win32  Win32 front end (WIN32 only)        -> runtime
 #   em34xx_frontend_cocoa  Cocoa front end (APPLE only)        -> runtime
+#   em34xx_frontend_motif  Motif front end (X11, opt-in)       -> runtime
 #
 # End-user GUI executables link em34xx_runtime plus their front end only;
 # em34xx (SDL) and em34xx-headless also link em34xx_devtools.
@@ -480,6 +495,20 @@ if(EM34XX_HAVE_SDL)
 
   add_executable(${EM34XX_EXE_SDL} src/main_sdl.cpp)
   target_link_libraries(${EM34XX_EXE_SDL} PRIVATE em34xx_frontend_sdl em34xx_devtools em34xx_warnings)
+endif()
+
+# em34xx-motif: experimental Motif window (docs/frontend-motif.md); the
+# emulator's command line, no developer tooling.
+if(EM34XX_FRONTEND_MOTIF)
+  em34xx_library(em34xx_frontend_motif
+    src/frontend/motif/motif_frontend.cpp
+    src/frontend/motif/motif_keys.cpp
+  )
+  target_include_directories(em34xx_frontend_motif SYSTEM PRIVATE ${EM34XX_MOTIF_INCLUDE_DIR})
+  target_link_libraries(em34xx_frontend_motif PUBLIC em34xx_runtime
+    PRIVATE ${EM34XX_MOTIF_LIBRARY} PkgConfig::EM34XX_XT)
+  add_executable(${EM34XX_EXE_MOTIF} src/main_motif.cpp)
+  target_link_libraries(${EM34XX_EXE_MOTIF} PRIVATE em34xx_frontend_motif em34xx_warnings)
 endif()
 
 # Native end-user front ends link em34xx_runtime and their own front-end
