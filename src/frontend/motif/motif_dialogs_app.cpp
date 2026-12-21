@@ -69,8 +69,12 @@ std::string tls_version_label(TlsVersion v) {
 // Widgets copy render tables: this one frees itself.
 using RenderTablePtr = std::unique_ptr<std::remove_pointer_t<XmRenderTable>, void (*)(XmRenderTable)>;
 RenderTablePtr xft_render_table(const char* family, int size, bool bold) {
-    Arg args[4];
+    Arg args[5];
     int n = 0;
+    // XmNfont NULL: a font resource from the user's X resources (a CDE/VUE
+    // .Xdefaults' font sets) would otherwise land in the rendition beside
+    // fontType Xft, and Motif measures that bitmap font as an Xft one: SIGSEGV.
+    XtSetArg(args[n], XmNfont, nullptr); ++n;
     XtSetArg(args[n], XmNfontType, XmFONT_IS_XFT); ++n;
     XtSetArg(args[n], XmNfontName, const_cast<char*>(family)); ++n;
     XtSetArg(args[n], XmNfontSize, size); ++n;

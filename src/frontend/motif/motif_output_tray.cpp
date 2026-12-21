@@ -741,8 +741,12 @@ private:
         const std::string family = list_family(bold_);
         XmRendition r[2];
         for (int i = 0; i < 2; ++i) {
-            Arg args[4];
+            Arg args[5];
             Cardinal n = 0;
+            // XmNfont NULL: a font resource from the user's X resources (a CDE/VUE
+            // .Xdefaults' font sets) would otherwise land in the rendition beside
+            // fontType Xft, and Motif measures that bitmap font as an Xft one: SIGSEGV.
+            XtSetArg(args[n], XmNfont, nullptr); ++n;
             XtSetArg(args[n], XmNfontType, XmFONT_IS_XFT); ++n;
             XtSetArg(args[n], XmNfontName, family.c_str()); ++n;
             XtSetArg(args[n], XmNfontSize, 9); ++n;
