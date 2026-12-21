@@ -111,6 +111,31 @@ Widget owner_shell(Widget owner) {
 }
 
 
+// A dialog whose owner shell is not on the screen (the unmapped root shell
+// before the main window exists) would be centred on that 1x1 window at
+// 0,0: centre it on the screen instead, once it has its size.
+void centre_orphan(Widget bb) {
+    Widget dialog_shell = XtParent(bb);
+    Widget owner = XtParent(dialog_shell);
+    XWindowAttributes wa;
+    if (owner && XtIsRealized(owner) && XGetWindowAttributes(g_ui.dpy, XtWindow(owner), &wa) &&
+        wa.map_state == IsViewable)
+        return;
+    XtVaSetValues(bb, XmNdefaultPosition, False, NULL);
+    XtAddCallback(
+        bb, XmNmapCallback,
+        [](Widget w, XtPointer, XtPointer) {
+            Widget sh = XtParent(w);
+            Dimension width = 0, height = 0;
+            XtVaGetValues(sh, XmNwidth, &width, XmNheight, &height, NULL);
+            Screen* scr = XtScreen(w);
+            const int x = std::max(0, (WidthOfScreen(scr) - int(width)) / 2);
+            const int y = std::max(0, (HeightOfScreen(scr) - int(height)) / 3);
+            XtVaSetValues(sh, XmNx, Position(x), XmNy, Position(y), NULL);
+        },
+        nullptr);
+}
+
 // A message box run modally. Returns the button pressed (XmCR_OK,
 // XmCR_CANCEL, XmCR_HELP), XmCR_CANCEL when closed otherwise.
 int run_message(Widget owner, unsigned char type, const std::string& text, const char* ok, const char* cancel,
@@ -166,6 +191,7 @@ int run_message(Widget owner, unsigned char type, const std::string& text, const
     const Atom wm_delete = XmInternAtom(g_ui.dpy, const_cast<char*>("WM_DELETE_WINDOW"), False);
     auto* closure = new Closure{[&] { finish(XmCR_CANCEL); }, nullptr};
     XmAddWMProtocolCallback(shell, wm_delete, closure_trampoline, closure);
+    centre_orphan(box);
     XtManageChild(box);
     ++g_modal;
     while (!st.done && !g_quitting) XtAppProcessEvent(g_ui.app, XtIMAll);
@@ -540,6 +566,10 @@ int Dialog::run() {
     done_ = false;
     open_ = true;
     ++g_modal;
+    if (!centred_) {
+        centre_orphan(form_);
+        centred_ = true;
+    }
     XtManageChild(form_);
     if (initial_focus_) XmProcessTraversal(initial_focus_, XmTRAVERSE_CURRENT);
     while (!done_ && !g_quitting) XtAppProcessEvent(g_ui.app, XtIMAll);
@@ -635,6 +665,7 @@ std::string choose_file(Widget owner, const std::string& title, const std::strin
                                 },
                                 nullptr};
     XmAddWMProtocolCallback(shell, wm_delete, closure_trampoline, closure);
+    centre_orphan(box);
     XtManageChild(box);
     ++g_modal;
     while (!st.done && !g_quitting) XtAppProcessEvent(g_ui.app, XtIMAll);

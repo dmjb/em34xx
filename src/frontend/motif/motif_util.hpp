@@ -161,7 +161,7 @@ private:
     Widget shell_ = nullptr, form_ = nullptr, content_ = nullptr, buttons_ = nullptr;
     Widget initial_focus_ = nullptr;
     int result_ = 0, cancel_result_ = 0;
-    bool open_ = false, done_ = false;
+    bool open_ = false, done_ = false, centred_ = false;
 };
 
 // Whether a modal dialog or message box is open (a trust prompt then waits).
