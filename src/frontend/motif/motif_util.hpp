@@ -178,7 +178,9 @@ private:
     Widget initial_focus_ = nullptr;
     int result_ = 0, cancel_result_ = 0;
     bool open_ = false, done_ = false, centred_ = false;
-    int last_width_ = 0, last_height_ = 0;
+    int last_width_ = 0, last_height_ = 0;    // the size it last had
+    int centre_x_ = 0, centre_y_ = 0;         // where its centre is meant to be
+    int placed_x_ = 0, placed_y_ = 0;         // where it was last put
     static void configured(Widget w, XtPointer self, XEvent* event, Boolean* go_on);
 };
 

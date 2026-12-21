@@ -636,49 +636,71 @@ Dialog::Dialog(Widget owner, const std::string& title, const char* name) {
     Widget sep = XtVaCreateManagedWidget("sep", xmSeparatorWidgetClass, form_, XmNleftAttachment, XmATTACH_FORM,
                                          XmNrightAttachment, XmATTACH_FORM, XmNbottomAttachment, XmATTACH_WIDGET,
                                          XmNbottomWidget, buttons_, XmNbottomOffset, 8, NULL);
-    XtAddEventHandler(shell_, StructureNotifyMask, False, configured, this);
     content_ = XtVaCreateManagedWidget("content", xmRowColumnWidgetClass, form_, XmNorientation, XmVERTICAL,
                                        XmNpacking, XmPACK_TIGHT, XmNspacing, 6, XmNmarginWidth, 0, XmNmarginHeight, 0,
                                        XmNisAligned, False,
                                        XmNtopAttachment, XmATTACH_FORM, XmNleftAttachment, XmATTACH_FORM,
                                        XmNrightAttachment, XmATTACH_FORM, XmNbottomAttachment, XmATTACH_WIDGET,
                                        XmNbottomWidget, sep, XmNbottomOffset, 8, NULL);
+    // The form's, not the shell's: Xt takes the shell's ConfigureNotify off
+    // the queue itself while it waits for a window manager.
+    XtAddEventHandler(form_, StructureNotifyMask, False, configured, this);
 }
 
 Dialog::~Dialog() {
     if (open_) --g_modal;
     if (shell_) {
-        XtRemoveEventHandler(shell_, StructureNotifyMask, False, configured, this);
+        XtRemoveEventHandler(form_, StructureNotifyMask, False, configured, this);
         XtDestroyWidget(shell_);
     }
 }
 
-// The dialog's size changed. Its content's doing (no pointer button held: a
-// window manager resizes by dragging): keep the centre where it was.
-void Dialog::configured(Widget w, XtPointer self, XEvent* event, Boolean*) {
+// The dialog's form (its size, the shell's) changed size. Its content's
+// doing (no pointer button held: a window manager resizes by dragging):
+// keep its centre where it was meant to be, though the screen's edge held
+// it off for a while. A dialog moved since is meant to be where it went.
+void Dialog::configured(Widget, XtPointer self, XEvent* event, Boolean*) {
     auto* d = static_cast<Dialog*>(self);
+    Widget sh = d->shell_;
+    Position x = 0, y = 0;
+    Dimension width = 0, height = 0;
+    XtVaGetValues(sh, XmNx, &x, XmNy, &y, XmNwidth, &width, XmNheight, &height, NULL);
     if (event->type == UnmapNotify) {
         d->last_width_ = d->last_height_ = 0;
         return;
     }
+    if (event->type == MapNotify) {
+        // The size it opens at: no ConfigureNotify tells it.
+        d->last_width_ = width;
+        d->last_height_ = height;
+        d->placed_x_ = x;
+        d->placed_y_ = y;
+        d->centre_x_ = x + width / 2;
+        d->centre_y_ = y + height / 2;
+        return;
+    }
     if (event->type != ConfigureNotify) return;
-    const int width = event->xconfigure.width, height = event->xconfigure.height;
+    const int new_w = event->xconfigure.width, new_h = event->xconfigure.height;
     const int old_w = d->last_width_, old_h = d->last_height_;
-    d->last_width_ = width;
-    d->last_height_ = height;
-    if (!d->open_ || old_w == 0 || (width == old_w && height == old_h)) return;
+    d->last_width_ = new_w;
+    d->last_height_ = new_h;
+    if (!d->open_ || old_w == 0 || (new_w == old_w && new_h == old_h)) return;
     Window root = 0, child = 0;
     int rx = 0, ry = 0, wx = 0, wy = 0;
     unsigned mask = 0;
-    if (XQueryPointer(XtDisplay(w), XtWindow(w), &root, &child, &rx, &ry, &wx, &wy, &mask) &&
+    if (XQueryPointer(XtDisplay(sh), XtWindow(sh), &root, &child, &rx, &ry, &wx, &wy, &mask) &&
         (mask & (Button1Mask | Button2Mask | Button3Mask | Button4Mask | Button5Mask)))
         return;
-    Position x = 0, y = 0;
-    XtVaGetValues(w, XmNx, &x, XmNy, &y, NULL);
-    Screen* scr = XtScreen(w);
-    const int nx = std::clamp(int(x) - (width - old_w) / 2, 0, std::max(0, WidthOfScreen(scr) - width));
-    const int ny = std::clamp(int(y) - (height - old_h) / 2, 0, std::max(0, HeightOfScreen(scr) - height));
-    if (nx != x || ny != y) XtVaSetValues(w, XmNx, Position(nx), XmNy, Position(ny), NULL);
+    if (x != d->placed_x_ || y != d->placed_y_) {
+        d->centre_x_ = x + old_w / 2;
+        d->centre_y_ = y + old_h / 2;
+    }
+    Screen* scr = XtScreen(sh);
+    const int nx = std::clamp(d->centre_x_ - new_w / 2, 0, std::max(0, WidthOfScreen(scr) - new_w));
+    const int ny = std::clamp(d->centre_y_ - new_h / 2, 0, std::max(0, HeightOfScreen(scr) - new_h));
+    d->placed_x_ = nx;
+    d->placed_y_ = ny;
+    if (nx != x || ny != y) XtVaSetValues(sh, XmNx, Position(nx), XmNy, Position(ny), NULL);
 }
 
 Widget Dialog::add_button(const std::string& text, int result, std::function<bool()> fn, bool is_default) {
